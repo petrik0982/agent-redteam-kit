@@ -15,7 +15,8 @@
     "attack:patient-sybil": "node scripts/attacks/patient_sybil.js",
     "run-all": "node scripts/run_all.js",
     "pretest": "node scripts/compile.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "attack:basic-auth-bruteforce": "node scripts/attacks/basic_auth_bruteforce.js"
   },
   "devDependencies": {
     "hardhat": "^2.22.0",
