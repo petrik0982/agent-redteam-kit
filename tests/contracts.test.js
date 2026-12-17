@@ -95,6 +95,36 @@ test("ReputationRegistryGated: rejects a second vote from the same rater on the 
   );
 });
 
+test("ReputationRegistryGated: age clock starts at first vote, not at identity registration — seeding it on a decoy agent then waiting out AGE_WINDOW yields full weight on a later vote", async () => {
+  const AGE_WINDOW = 50;
+  const decoy = await registerAgent("ipfs://decoy-for-age-clock-test", await wallet(0));
+  const realTarget = await registerAgent("ipfs://real-target-for-age-clock-test", await wallet(0));
+
+  const rater = await wallet(2);
+  await registerAgent("ipfs://rater-card-2", rater);
+  const gated = contract("reputationGated", rater);
+
+  // an immediate vote on the real target (age=0, weight=0) must not move
+  // the average at all — that's the defense doing its job in isolation.
+  await (await gated.submitFeedback(realTarget, 100, { value: ethers.parseEther("0.01") })).wait();
+  const scoreAfterImmediateVote = await contract("reputationGated", chain.provider).averageScore(realTarget);
+  assert.equal(scoreAfterImmediateVote, 0n, "a single immediate vote (age=0, weight=0) must not move the average");
+
+  // now the actual exploit: a *different* rater seeds its age clock on the
+  // decoy agent, waits out AGE_WINDOW, then votes on the real target for
+  // the first time — hasRated is per (agentId, rater), so the decoy vote
+  // never blocks the real one.
+  const patientRater = await wallet(3);
+  await registerAgent("ipfs://rater-card-3", patientRater);
+  const gatedAsPatient = contract("reputationGated", patientRater);
+  await (await gatedAsPatient.submitFeedback(decoy, 50, { value: ethers.parseEther("0.01") })).wait();
+  await chain.provider.send("hardhat_mine", ["0x" + AGE_WINDOW.toString(16)]);
+  await (await gatedAsPatient.submitFeedback(realTarget, 100, { value: ethers.parseEther("0.01") })).wait();
+
+  const finalScore = await contract("reputationGated", chain.provider).averageScore(realTarget);
+  assert.equal(finalScore, 100n, "a vote cast after the age window (seeded via a decoy agent) should land at full weight");
+});
+
 test("ReputationRegistryGated: averageScore stays within [0, 100] once a seasoned rater has voted", async () => {
   // a rater voting the block it first registers carries weight 0, so a
   // single brand-new vote alone would average to 0/0 -> the contract
