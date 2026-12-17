@@ -13,6 +13,7 @@
     "attack:rate": "node scripts/attacks/rate_limit_probe.js",
     "attack:replay": "node scripts/attacks/payment_replay.js",
     "attack:patient-sybil": "node scripts/attacks/patient_sybil.js",
+    "run-all": "node scripts/run_all.js",
     "pretest": "node scripts/compile.js",
     "test": "node --test tests/*.test.js"
   },

@@ -5,7 +5,7 @@
       "status": 200,
       "body": {
         "data": "premium on-chain metric, computed fresh",
-        "servedAt": 1797508872284,
+        "servedAt": 1797509470108,
         "payerRemainingBalance": 999.99
       }
     },
@@ -14,7 +14,7 @@
       "status": 200,
       "body": {
         "data": "premium on-chain metric, computed fresh",
-        "servedAt": 1797508872298,
+        "servedAt": 1797509470123,
         "payerRemainingBalance": 999.98
       }
     },
@@ -23,7 +23,7 @@
       "status": 200,
       "body": {
         "data": "premium on-chain metric, computed fresh",
-        "servedAt": 1797508872304,
+        "servedAt": 1797509470128,
         "payerRemainingBalance": 999.97
       }
     }
@@ -34,7 +34,7 @@
       "status": 200,
       "body": {
         "data": "premium on-chain metric, computed fresh",
-        "servedAt": 1797508872365,
+        "servedAt": 1797509470176,
         "payerRemainingBalance": 999.99
       }
     },

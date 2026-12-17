@@ -94,6 +94,19 @@ npm run attack:patient-sybil
 
 tune with env: `N_SYBILS=100 npm run attack:sybil`, `CONCURRENCY=1000 npm run attack:rate`.
 
+## run everything, one command
+
+```
+npm run run-all        # English report
+LOG_LANG=ru npm run run-all   # Russian report
+```
+
+compiles, starts a local chain, deploys, starts both x402 servers, runs
+every attack in sequence, and prints one aggregated pass/fail report at the
+end — the thing to run when you just want to know whether everything still
+matches `docs/FINDINGS.md`. cleans up its own chain/server processes when
+it exits, including when a step fails partway through.
+
 ## tests
 
 ```
