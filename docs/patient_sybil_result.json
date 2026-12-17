@@ -1,0 +1,14 @@
+{
+  "nSybils": 15,
+  "ageWindowBlocks": 50,
+  "control": {
+    "score": "0",
+    "votesAccepted": 15,
+    "bondSpentEth": "0.15"
+  },
+  "patient": {
+    "score": "100",
+    "votesAccepted": 15,
+    "bondSpentEth": "0.3"
+  }
+}

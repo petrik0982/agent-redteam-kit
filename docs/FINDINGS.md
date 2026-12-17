@@ -73,10 +73,43 @@ before `attack:replay` can make attempt #1 come back `429` instead of a clean
 two defenses composing correctly, not a bug. restart the server between
 isolated runs if you want each finding measured alone.
 
+## 4. age-clock seeding defeats age-weighted reputation — `scripts/attacks/patient_sybil.js`
+
+finding #1's gated defense weights a rater's vote by `block.number -
+raterRegisteredAtBlock[rater]`. that clock is set on a rater's **first
+vote**, not on identity registration — and `hasRated` is keyed per
+`(agentId, rater)`, so a throwaway vote on an unrelated agent doesn't block
+a later vote on the real target. a rater can seed the clock cheaply, wait,
+and then vote at full weight.
+
+15 sybils, two groups: control votes once, immediately, on a target.
+patient group casts one throwaway vote on a decoy agent first, waits
+`AGE_WINDOW` (50) blocks, then votes on the real target.
+
+| | control (immediate) | patient (seeded + waited) |
+|---|---|---|
+| resulting average | **0** | **100** |
+| bond spent | 0.15 ETH (1x) | 0.30 ETH (2x) |
+| wall time to execute | immediate | ~50 blocks (seconds on a local/fast chain) |
+
+the age window raises the cost of a full-weight sybil vote from "free and
+instant" to "twice the bond and one short wait" — not an economic cost that
+scales with attack size. a real deployment on a chain with meaningful block
+times (seconds to a block, not local-chain-instant) still only turns this
+into "wait a few minutes once per identity," which is a one-time tax paid
+by the attacker's patience, not their wallet.
+
+takeaway: an age or reputation clock must start at the identity's
+first-seen block (or mint time), never at the first use of any particular
+feature gated by that clock — otherwise "age" measures nothing but how long
+the attacker is willing to wait, which scales to zero cost at scale.
+
 ## cross-cutting
 
-same bug, three costumes: minting an identity, a request, or a voucher costs
-the attacker ~nothing, so any defense keyed only on that unit, with no
-independent cost or delay, isn't a defense. bonds, ip-level limits, and
-age-weighting each work here because each adds an axis a sybil can't reset
-for free.
+same bug, four costumes: minting an identity, a request, a voucher, or a
+reputation clock costs the attacker ~nothing to reset, so any defense keyed
+only on that unit, with no independent cost or delay that actually scales
+with attack size, isn't a defense. bonds, ip-level limits, and age-weighting
+each work in isolation because each adds an axis a sybil can't reset for
+free — but #4 shows that even a well-intentioned axis (age) can itself be
+reset cheaply if its clock starts at the wrong event.
