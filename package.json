@@ -1,0 +1,27 @@
+{
+  "name": "agent-redteam-kit",
+  "version": "0.1.0",
+  "description": "red-team toolkit for agent-economy protocols: ERC-8004-style identity/reputation, x402-style per-request payments. local/test-network use only.",
+  "license": "MIT",
+  "scripts": {
+    "node": "hardhat node",
+    "compile": "node scripts/compile.js",
+    "wait": "node scripts/wait_for_chain.js",
+    "deploy": "node scripts/deploy.js",
+    "server": "node server/x402_mock_server.js",
+    "attack:sybil": "node scripts/attacks/sybil_flood.js",
+    "attack:rate": "node scripts/attacks/rate_limit_probe.js",
+    "attack:replay": "node scripts/attacks/payment_replay.js",
+    "pretest": "node scripts/compile.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "hardhat": "^2.22.0",
+    "solc": "^0.8.24"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.6.1",
+    "ethers": "^6.13.0",
+    "express": "^4.19.2"
+  }
+}

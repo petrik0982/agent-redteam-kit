@@ -1,0 +1,57 @@
+services:
+  chain:
+    build: .
+    command: ["npx", "hardhat", "node"]
+    ports:
+      - "8545:8545"
+
+  deploy:
+    build: .
+    depends_on:
+      - chain
+    environment:
+      RPC_URL: "http://chain:8545"
+      OUT_PATH: "/app/data/deployed.json"
+    command: ["sh", "-c", "node scripts/wait_for_chain.js && node scripts/deploy.js"]
+    volumes:
+      - shared:/app/data
+
+  x402-naive:
+    build: .
+    environment:
+      HARDENED: "0"
+      PORT: "4021"
+    command: ["node", "server/x402_mock_server.js"]
+    ports:
+      - "4021:4021"
+
+  x402-hardened:
+    build: .
+    environment:
+      HARDENED: "1"
+      PORT: "4022"
+    command: ["node", "server/x402_mock_server.js"]
+    ports:
+      - "4022:4022"
+
+  # not started by `up` — invoke explicitly, e.g.:
+  #   docker compose run --rm attacks npm run attack:sybil
+  #   docker compose run --rm attacks npm run attack:rate
+  #   docker compose run --rm attacks npm run attack:replay
+  attacks:
+    build: .
+    profiles: ["tools"]
+    depends_on:
+      - deploy
+      - x402-naive
+      - x402-hardened
+    environment:
+      DEPLOYED_JSON_PATH: "/app/data/deployed.json"
+      NAIVE_URL: "http://x402-naive:4021/premium-data"
+      HARDENED_URL: "http://x402-hardened:4022/premium-data"
+    volumes:
+      - shared:/app/data
+    command: ["sleep", "infinity"]
+
+volumes:
+  shared:

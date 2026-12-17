@@ -1,0 +1,5 @@
+node_modules/
+artifacts-custom/
+cache/
+deployed.json
+*.log

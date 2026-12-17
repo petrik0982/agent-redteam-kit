@@ -1,0 +1,58 @@
+{
+  "naive": [
+    {
+      "attempt": 1,
+      "status": 200,
+      "body": {
+        "data": "premium on-chain metric, computed fresh",
+        "servedAt": 1797508872284,
+        "payerRemainingBalance": 999.99
+      }
+    },
+    {
+      "attempt": 2,
+      "status": 200,
+      "body": {
+        "data": "premium on-chain metric, computed fresh",
+        "servedAt": 1797508872298,
+        "payerRemainingBalance": 999.98
+      }
+    },
+    {
+      "attempt": 3,
+      "status": 200,
+      "body": {
+        "data": "premium on-chain metric, computed fresh",
+        "servedAt": 1797508872304,
+        "payerRemainingBalance": 999.97
+      }
+    }
+  ],
+  "hardened": [
+    {
+      "attempt": 1,
+      "status": 200,
+      "body": {
+        "data": "premium on-chain metric, computed fresh",
+        "servedAt": 1797508872365,
+        "payerRemainingBalance": 999.99
+      }
+    },
+    {
+      "attempt": 2,
+      "status": 402,
+      "body": {
+        "error": "payment invalid",
+        "reason": "nonce_already_used"
+      }
+    },
+    {
+      "attempt": 3,
+      "status": 402,
+      "body": {
+        "error": "payment invalid",
+        "reason": "nonce_already_used"
+      }
+    }
+  ]
+}
