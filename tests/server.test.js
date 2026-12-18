@@ -142,6 +142,22 @@ test("expired voucher is rejected", async () => {
   assert.equal(body.reason, "expired");
 });
 
+test("hardened server: staying at or under RATE_MAX requests in one window produces zero 429s", async () => {
+  // operationalizes the trickle-evasion finding without a real-time wait:
+  // the windowed counter's only job is counting, not detecting pacing, so
+  // RATE_MAX requests sent quickly (well inside RATE_WINDOW_MS) must all
+  // clear -- the same server state a slow trickle would also leave intact,
+  // just reached in milliseconds instead of a paced run over real time.
+  const UNDER_LIMIT = 15; // server's RATE_MAX is 20; stay strictly under it
+  const requests = Array.from({ length: UNDER_LIMIT }, async () => {
+    const { header } = await signedHeaderFor(HARDENED_URL);
+    return fetch(HARDENED_URL, { headers: { "X-PAYMENT": header } }).then((r) => r.status);
+  });
+  const statuses = await Promise.all(requests);
+  assert.ok(!statuses.includes(429), `expected no 429s among ${UNDER_LIMIT} requests under RATE_MAX, got: ${statuses.join(",")}`);
+  assert.ok(statuses.every((s) => s === 200), `expected all 200s, got: ${statuses.join(",")}`);
+});
+
 test("hardened server: IP rate limit trips after RATE_MAX garbage requests", async () => {
   const requests = Array.from({ length: 25 }, async () => {
     const w = ethers.Wallet.createRandom();

@@ -1,0 +1,16 @@
+{
+  "naive": {
+    "sent": 12,
+    "statusCounts": {
+      "402": 12
+    },
+    "elapsedMs": 8031
+  },
+  "hardened": {
+    "sent": 12,
+    "statusCounts": {
+      "402": 12
+    },
+    "elapsedMs": 8043
+  }
+}
