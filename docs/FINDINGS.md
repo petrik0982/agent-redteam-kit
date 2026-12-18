@@ -151,6 +151,41 @@ the same bug as finding #4 wearing a third costume: a state a defense
 depends on (a used-nonce set, an age clock, and here, field presence) can
 be slipped past for free when nothing independently enforces that the
 state was actually established.
+## 6. staying under the burst threshold defeats "rate limiting" as an abuse-size control — `scripts/attacks/rate_limit_trickle.js`
+
+finding #2 shows the hardened server's windowed ip/payer counter stops a
+*burst* (25 requests fired at once). this probe asks a different question:
+what if the attacker already knows the published thresholds (`RATE_MAX=20`,
+`RATE_WINDOW_MS=10000`) and simply never exceeds them?
+
+paced at 15 req / 10s per target (strictly under `RATE_MAX`) for a sustained
+run:
+
+| | naive | hardened |
+|---|---|---|
+| requests sent | 12 | 12 |
+| 429 rate | 0% (no limiter exists) | **0%** |
+
+every request was rejected for an unrelated reason (garbage signature, by
+design — this probe measures rate-limit behavior, not payment success), and
+on hardened, none of them were rejected *for being rate-limited*, despite
+the run having no natural stopping point: an attacker who paces at
+14.9/10s indefinitely accumulates unlimited total requests, 429-free,
+forever.
+
+this is not a bug in the counter — it is counting correctly and enforcing
+exactly the threshold it was configured with. the gap is one level up: a
+fixed per-window cap bounds *burst rate*, not *total abuse volume* over an
+unbounded run, and nothing in this design distinguishes "occasional
+legitimate retries" from "an attacker who read the docs and stays one
+request under the line."
+
+takeaway: a rate limiter's published threshold is itself attacker-facing
+information once the attacker can observe 429 vs not. sizing `RATE_MAX`
+without a complementary long-window or cumulative cap (e.g. a second,
+looser counter over a much longer window, or a decaying reputation score
+per identity) only ever bounds how *fast* abuse can land, never how *much*
+of it lands over time.
 
 ## cross-cutting
 
@@ -163,4 +198,8 @@ age-weighting each work in isolation because each adds an axis a sybil
 can't reset for free — but #4 shows a well-intentioned axis (age) can
 itself be reset cheaply if its clock starts at the wrong event, and #5
 shows the cheapest reset of all: don't bother setting the field, and let
-`undefined` fall through every check that assumed it would be there.
+`undefined` fall through every check that assumed it would be there. #6 is
+a different class of gap, not a reset: the windowed rate limiter works
+exactly as configured, but "configured correctly" and "bounds total abuse"
+are different claims once an attacker can see the threshold and simply
+stay under it indefinitely.
