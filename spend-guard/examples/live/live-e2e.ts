@@ -56,7 +56,7 @@ const approvals: string[] = [];
 const auditPath = "./data/live-audit.jsonl";
 const guard = new SpendGuard({
   policy: {
-    assets: [{ network: NETWORK, asset: USDC, symbol: "USDC", decimals: 6, maxPerPayment: usdc("1"), dailyBudget: usdc("0.05"), approvalAbove: usdc("0.10") }],
+    assets: [{ network: NETWORK, asset: USDC, symbol: "USDC", decimals: 6, maxPerPayment: usdc("1"), dailyBudget: usdc("1"), approvalAbove: usdc("0.10") }],
     allowInsecureLocalhost: true,
     allowedHosts: ["127.0.0.1"],
     duplicateWindowSeconds: 3,
