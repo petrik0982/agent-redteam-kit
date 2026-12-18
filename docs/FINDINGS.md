@@ -104,6 +104,39 @@ first-seen block (or mint time), never at the first use of any particular
 feature gated by that clock — otherwise "age" measures nothing but how long
 the attacker is willing to wait, which scales to zero cost at scale.
 
+## 8. concurrent replay confirms the nonce check-then-set has no race — `scripts/attacks/concurrent_double_spend.js`
+
+finding #3 replays a voucher sequentially — one request, awaited, then a
+second — which only proves the nonce is checked *eventually*, not that
+there's no window between "check `usedNonces.has(nonce)`" and "write
+`usedNonces.add(nonce)`" that a genuinely concurrent sender could land in.
+this fires the same signed voucher at a target N times *without awaiting
+any of them first* (every request is dispatched before any response comes
+back), to test that window directly.
+
+| concurrency | naive | hardened |
+|---|---|---|
+| 20 | 20/20 succeed | exactly **1/20** succeeds, rest `nonce_already_used` |
+| 100 | 100/100 succeed | exactly **1/100** succeeds (19 `nonce_already_used`, 80 `429` from the IP limiter kicking in on top) |
+
+this is a confirmed **negative** result, not a gap: `verify()` and
+`settle()` contain no `await` between reading and writing `usedNonces`, and
+node's event loop runs one request handler's synchronous body to
+completion before starting the next — so "concurrent" dispatch from the
+client still serializes on the server exactly like the sequential replay
+does. the race this probe was built to catch isn't reachable in this
+server's current shape.
+
+takeaway: that guarantee is an artifact of this handler having no `await`
+between the nonce check and the nonce write — not of any explicit locking.
+it would silently break the moment anything async (a real database write,
+an on-chain settlement call, a second service) is inserted between those
+two steps without an explicit lock, transaction, or atomic
+compare-and-swap around them. a negative result here is a reason to add a
+regression test for exactly this property (now checked in
+`tests/server.test.js`), not a reason to stop checking it after the next
+refactor.
+
 ## cross-cutting
 
 same bug, four costumes: minting an identity, a request, a voucher, or a

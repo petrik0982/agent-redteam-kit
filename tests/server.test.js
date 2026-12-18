@@ -142,6 +142,27 @@ test("expired voucher is rejected", async () => {
   assert.equal(body.reason, "expired");
 });
 
+test("hardened server: firing the same voucher N times concurrently (not sequentially) still lets exactly one through", async () => {
+  // payment_replay.js (finding #3) replays sequentially -- await, then await
+  // again -- which only proves the nonce is checked *eventually*. this fires
+  // every request before awaiting any of them, to rule out a check-then-set
+  // race in verify()/settle() under genuine concurrent dispatch. node's
+  // single-threaded event loop with no `await` between the check and the
+  // `usedNonces.add()` write makes this safe by construction, but
+  // "safe by construction" is exactly the kind of claim worth a test that
+  // fails if it's ever not true anymore (e.g. an await gets introduced
+  // between the two during a refactor).
+  const CONCURRENCY = 10;
+  const wallet = ethers.Wallet.createRandom();
+  const voucher = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 0.01, resource: "/premium-data" });
+  const header = toHeader(voucher, await signVoucher(wallet, voucher));
+
+  const inFlight = Array.from({ length: CONCURRENCY }, () => fetch(HARDENED_URL, { headers: { "X-PAYMENT": header } }));
+  const statuses = (await Promise.all(inFlight)).map((r) => r.status);
+  const succeeded = statuses.filter((s) => s === 200).length;
+  assert.equal(succeeded, 1, `expected exactly 1 success among ${CONCURRENCY} concurrent replays, got ${succeeded}: ${statuses.join(",")}`);
+});
+
 test("hardened server: IP rate limit trips after RATE_MAX garbage requests", async () => {
   const requests = Array.from({ length: 25 }, async () => {
     const w = ethers.Wallet.createRandom();
