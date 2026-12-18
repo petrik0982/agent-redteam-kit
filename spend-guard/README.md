@@ -22,24 +22,6 @@ TOTAL SPENT                                          |  $85.96            |  $0.
 
 The demo runs offline against a hostile mock server (real x402 v2 wire format, fake signatures): no wallet, no network, no money.
 
-**Read the "Bare" column fairly:** the demo switches off the official SDK's own `$1` per-payment cap (`setSpendControls(false)`) to show what a stateless client does. With the SDK defaults, the `$50` and `$31` rows would be smaller; the loop, small-payment and unknown-payee rows would not.
-
-## Verified on Base Sepolia
-
-`docker compose run --rm live` runs a real x402 resource server (`@x402/express`, public testnet facilitator) and an agent using the official EVM scheme plus the guard. Last run, 2026-12-18:
-
-```
-PASS  1. cheap resource is paid and delivered
-PASS  2. immediate identical repeat is blocked as a loop
-PASS  3. same call after the window is allowed
-PASS  4. $0.50 payment is held for approval and refused
-PASS  5. 15 rapid calls do not become 15 payments  (0 paid)
-PASS  6. on-chain spend equals what the guard recorded  (2000 vs 2000)
-PASS  7. audit chain verifies
-```
-
-Settlements from three runs (first payment of each): [0xe07b…1268](https://sepolia.basescan.org/tx/0xe07b07996ac4ed75a59fcf00669f21cc07f9bb625dbf4ad3b7bd029f03011268), [0xc4f9…344e](https://sepolia.basescan.org/tx/0xc4f92b9fa9c967a89ea43e1a0966edad79275da9dcb648ab41fc8fe37382344e), [0x5f80…2ce1](https://sepolia.basescan.org/tx/0x5f80f32b7f48c1eaecea8fe9e9c9e293fa40b0f23b47155c20cfe1ab0c352ce1). In every run the agent's on-chain USDC balance dropped by exactly the amount in the guard's books.
-
 ## Why
 
 The official x402 client ships with two controls: a per-payment USD cap (default `$1`) and an asset allow-list. That stops one huge payment. It does not stop a thousand small ones.
@@ -95,6 +77,52 @@ Both steps matter. `attach` enforces the rules; `guard.fetch` tells the guard wh
 
 Everything is denied unless the policy says otherwise: unknown asset, unknown network, no approver for an approval-gated payment, malformed amount, and so on.
 
+## Signer service: keep the key away from the agent
+
+The guard runs in the agent's process, so an attacker who takes over that process can read the key. The signer fixes that: **the private key lives in a separate process (or container), and the agent only gets a URL and a token.**
+
+```
+agent process                              signer process (holds the key)
+  SpendGuard (host rules, loops, approval)   validates every request, enforces payee / cap / budget / rate
+  ExactEvmScheme(remoteSigner) ──token──▶    signs ONLY EIP-3009 TransferWithAuthorization
+```
+
+```ts
+import { createRemoteSigner } from "agent-spend-guard";
+const signer = await createRemoteSigner({ url: "http://signer:4030", token: process.env.SIGNER_TOKEN! });
+client.register("eip155:84532", new ExactEvmScheme(signer)); // no private key in this process
+```
+
+What the signer refuses, even for a caller holding a valid agent token:
+
+| Request | Result |
+|---|---|
+| Permit / Permit2 / any typed data except `TransferWithAuthorization` (one such signature can approve unlimited spending) | `TYPE_NOT_ALLOWED` |
+| Extra types, changed field layout, unknown fields, `1e6`, negative, hex or overflowing numbers, bad nonce | `TYPE_NOT_ALLOWED` / `BAD_TYPED_DATA` |
+| Payment from another address, to an address outside the allow-list | `FROM_MISMATCH`, `PAYEE_NOT_ALLOWED` |
+| Amount above the per-payment cap, token or chain not on the list | `OVER_PER_PAYMENT`, `ASSET_NOT_ALLOWED` |
+| Authorization valid for a day, already expired, or starting in the future | `TIMEOUT_TOO_LONG`, `EXPIRED`, `VALID_AFTER_FUTURE` |
+| Same nonce twice | `NONCE_REUSED` |
+| More than the daily budget, or too many per minute, counted **in the signer** per agent | `OVER_DAILY_BUDGET`, `RATE_LIMIT` |
+| Admin `halt`, or a `STOP` file | `HALTED` |
+
+Design choices worth knowing:
+
+- Budgets are per agent token and live in the signer's own SQLite file, so a compromised agent cannot reset them.
+- **Every signature counts as spent for 24 hours.** The signer cannot see the chain, and an agent that claims "that payment failed" could be lying. Unused signatures therefore cost budget until the window rolls over.
+- Host and URL rules cannot be enforced by the signer (it never sees URLs); the config loader rejects them. Keep those in the agent-side `SpendGuard`. The two layers are complementary.
+- Tokens are stored only as SHA-256 hashes, compared in constant time; repeated bad tokens lock a client out; bodies are capped at 16 KiB; errors never include stack traces.
+- Bind the signer to localhost or a private network. It is not designed to face the internet.
+
+Run it with Docker (testnet):
+
+```bash
+cp .env.example .env            # put AGENT_PRIVATE_KEY=0x... (testnet) in .env
+npm run signer:init             # moves the key into .signer.env, writes tokens and config, removes the key from .env
+docker compose up -d signer
+docker compose run --rm --build live-remote   # agent container with NO key; also runs 4 stolen-token attack checks
+```
+
 ## What it stops
 
 | Attack or failure | Rule | Code |
@@ -116,7 +144,7 @@ Everything is denied unless the policy says otherwise: unknown asset, unknown ne
 | Something is wrong, stop everything now | `guard.halt()` or create the kill-switch file | `HALTED` |
 | Someone edits the log afterwards | SHA-256 hash chain, `AuditLog.verifyFile(path)` | n/a |
 
-All of these are covered by tests (`npm test`, 87 tests).
+All of these are covered by tests (`npm test`, 127 tests, including 40 for the signer).
 
 ## Policy reference
 
@@ -152,9 +180,9 @@ Without Docker: Node 22.5+, `npm ci && npm test && npm run demo`.
 
 ## Honest limits (v0.1)
 
-- **The guard runs in the agent's process.** It protects against bugs, loops, prompt injection and hostile servers. It does **not** protect against an attacker who already controls that process or the machine: they can read the signing key. For real money, keep the key in a separate signer that enforces the same limits and expose only signatures to the agent. This is the next planned component.
+- **The guard alone runs in the agent's process.** It protects against bugs, loops, prompt injection and hostile servers, but not against an attacker who controls that process: they can read the key. Use the signer service above so the key is never in the agent. The signer itself must still be protected (private network, its own host or container, file permissions on `.signer.env`); someone who takes over the signer host has the key.
 - **Not audited.** Treat as pre-1.0 security software. Review the code (about 800 lines in `src/`) before relying on it. Issues and reviews welcome.
-- **x402 v2, "exact" scheme.** Tested end-to-end against a mock server speaking the real wire format using the official client. The `live` check above also runs it against the real EVM scheme and the public testnet facilitator on Base Sepolia. Not yet tested: mainnet, Solana, the `upto` scheme, and facilitators other than the public testnet one.
+- **x402 v2, "exact" scheme.** Tested end-to-end against a mock server speaking the real wire format using the official client. `examples/base-sepolia.ts` wires the real EVM scheme on Base Sepolia and is type-checked but has **not yet been run against a live facilitator**.
 - **Budgets are in token units, not dollars.** There is no price oracle. Use stablecoins.
 - **Uses `node:sqlite`**, which Node still marks experimental. The default `MemoryStore` has no such dependency.
 - **A hash chain detects edits and deleted lines, not a truncated tail.** Ship entries off the box with `onAuditEvent` if that matters to you.

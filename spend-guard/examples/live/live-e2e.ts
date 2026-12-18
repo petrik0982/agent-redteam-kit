@@ -18,20 +18,26 @@ import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { createPublicClient, formatUnits, http, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import { AuditLog, SpendGuard, usdc } from "../../src/index.js";
+import { AuditLog, RemoteSignerError, SpendGuard, createRemoteSigner, usdc } from "../../src/index.js";
 
 const NETWORK = "eip155:84532";
 const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 const key = process.env.AGENT_PRIVATE_KEY as `0x${string}` | undefined;
-if (!key) throw new Error("AGENT_PRIVATE_KEY missing (put a TESTNET key in .env)");
+const signerUrl = process.env.SIGNER_URL;
+const signerToken = process.env.SIGNER_TOKEN;
+if (!signerUrl && !key) throw new Error("Set AGENT_PRIVATE_KEY (testnet key in .env) or SIGNER_URL + SIGNER_TOKEN (remote signer)");
 const receiver = process.env.RECEIVER_ADDRESS ?? "0x000000000000000000000000000000000000dEaD";
 const facilitatorUrl = process.env.FACILITATOR_URL ?? "https://x402.org/facilitator";
 const port = Number(process.env.LIVE_PORT ?? 4021);
 
-const account = privateKeyToAccount(key);
 const pub = createPublicClient({ chain: baseSepolia, transport: http(process.env.RPC_URL) });
+// Remote mode: this process holds NO key. It only has a URL and a token; the signer service holds the key.
+const remote = signerUrl ? await createRemoteSigner({ url: signerUrl, token: signerToken ?? "" }) : undefined;
+const account = key ? privateKeyToAccount(key) : undefined;
+const agentAddress = (remote?.address ?? account?.address) as `0x${string}`;
+console.log(remote ? `mode: REMOTE SIGNER at ${signerUrl} (no private key in this process)` : "mode: local key in this process");
 const balanceOf = async () =>
-  (await pub.readContract({ address: USDC, abi: parseAbi(["function balanceOf(address) view returns (uint256)"]), functionName: "balanceOf", args: [account.address] })) as bigint;
+  (await pub.readContract({ address: USDC, abi: parseAbi(["function balanceOf(address) view returns (uint256)"]), functionName: "balanceOf", args: [agentAddress] })) as bigint;
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  (" + detail + ")" : ""}`); if (!ok) failed++; };
@@ -50,8 +56,8 @@ await new Promise((r) => server.once("listening", r));
 const base = `http://127.0.0.1:${port}`;
 
 // ---- agent with the guard -----------------------------------------------------
-const signer = toClientEvmSigner(account, pub);
-const client = new x402Client().register(NETWORK, new ExactEvmScheme(signer));
+const signer = remote ?? toClientEvmSigner(account!, pub);
+const client = new x402Client().register(NETWORK, new ExactEvmScheme(signer as never));
 const approvals: string[] = [];
 const auditPath = "./data/live-audit.jsonl";
 const guard = new SpendGuard({
@@ -71,7 +77,7 @@ const settled = () => guard.audit.entries.filter((e) => e.event === "payment_set
 
 try {
   const before = await balanceOf();
-  console.log(`agent ${account.address}\nUSDC before: ${formatUnits(before, 6)}\n`);
+  console.log(`agent ${agentAddress}\nUSDC before: ${formatUnits(before, 6)}\n`);
   if (before < 10_000n) throw new Error("agent needs at least 0.01 testnet USDC (https://faucet.circle.com, Base Sepolia)");
 
   // 1. fair purchase
@@ -97,6 +103,31 @@ try {
   const burst = await Promise.allSettled(Array.from({ length: 15 }, () => pay(`${base}/cheap`)));
   const burstPaid = burst.filter((x) => x.status === "fulfilled" && (x.value as Response).status === 200).length;
   check("5. 15 rapid calls do not become 15 payments", burstPaid <= 1, `${burstPaid} paid`);
+
+  // ---- remote-signer only: what can an attacker do who has stolen the agent's token? ------
+  const simToken = process.env.SIGNER_TOKEN_SIM;
+  if (remote && signerUrl && simToken) {
+    const thief = await createRemoteSigner({ url: signerUrl, token: simToken });
+    const nowS = Math.floor(Date.now() / 1000);
+    const domain = { name: "USDC", version: "2", chainId: 84532, verifyingContract: USDC };
+    const authTypes = { TransferWithAuthorization: [
+      { name: "from", type: "address" }, { name: "to", type: "address" }, { name: "value", type: "uint256" },
+      { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }] };
+    const nonce = () => `0x${[...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    const auth = (to: string, value: bigint) => ({ domain, types: authTypes, primaryType: "TransferWithAuthorization", message: { from: thief.address, to, value, validAfter: BigInt(nowS - 60), validBefore: BigInt(nowS + 60), nonce: nonce() } });
+    const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return undefined; } catch (e) { return e instanceof RemoteSignerError ? e.code : "OTHER"; } };
+
+    const permit = await refused(() => thief.signTypedData({ domain, types: { Permit: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }, { name: "value", type: "uint256" }, { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }] },
+      primaryType: "Permit", message: { owner: thief.address, spender: "0xbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdb", value: 2n ** 256n - 1n, nonce: 0n, deadline: BigInt(nowS + 3600) } }));
+    check("8. stolen token cannot get an unlimited-spend Permit signed", permit === "TYPE_NOT_ALLOWED", String(permit));
+    const toAttacker = await refused(() => thief.signTypedData(auth("0xbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdbAdb", 1000n)));
+    check("9. stolen token cannot send to an address outside the allow-list", toAttacker === "PAYEE_NOT_ALLOWED", String(toAttacker));
+    const tooBig = await refused(() => thief.signTypedData(auth(receiver, 1_000_000n)));
+    check("10. stolen token cannot exceed the per-payment cap", tooBig === "OVER_PER_PAYMENT", String(tooBig));
+    let signed = 0;
+    for (let i = 0; i < 30; i++) if ((await refused(() => thief.signTypedData(auth(receiver, 10_000n)))) === undefined) signed++;
+    check("11. 30 valid requests with a stolen token yield at most the $0.05 budget", signed <= 5, `${signed} signatures, $${formatUnits(BigInt(signed) * 10_000n, 6)}`);
+  }
 
   // ---- proof ---------------------------------------------------------------
   await new Promise((r) => setTimeout(r, 4000)); // let settlement land on-chain

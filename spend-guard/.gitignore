@@ -3,3 +3,7 @@ dist
 data
 *.log
 .env
+.signer.env
+.agent.env
+.admin.env
+signer-data

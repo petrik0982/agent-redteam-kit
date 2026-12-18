@@ -8,6 +8,8 @@ negotiation, order webhooks, risk-signal headers), each in a naive and a
 hardened variant, plus attack scripts that measure the difference. see
 `docs/FINDINGS.md` for actual results.
 
+**defense layer: [agent-spend-guard](https://github.com/petrik0982/agent-spend-guard)** (budgets, audit log, key-isolating signer). the copy in `spend-guard/` is frozen; development continues there.
+
 scope: your own deployments, local or testnet, with your own authorization.
 not a toolkit for mainnet contracts or production services you don't own.
 
