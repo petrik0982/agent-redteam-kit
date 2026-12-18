@@ -19,3 +19,22 @@ services:
     env_file: [{ path: .env, required: false }]
     environment: { NODE_NO_WARNINGS: "1" }
     volumes: ["./data:/app/data"]
+
+  # --- Remote-signer mode: the key lives ONLY in the signer container; the agent gets a URL and a token. ---
+  # 1) npm run signer:init (or: docker compose run --rm live npm run signer:init)   2) docker compose up -d signer
+  # 3) docker compose run --rm live-remote
+  signer:
+    build: { context: ., target: base }
+    command: npx tsx src/signer/cli.ts serve --config /app/signer-data/signer.config.json
+    env_file: [{ path: .signer.env, required: false }]
+    environment: { NODE_NO_WARNINGS: "1" }
+    volumes: ["./signer-data:/app/signer-data"]
+    ports: ["127.0.0.1:4030:4030"]   # for admin calls from your own machine only
+    restart: unless-stopped
+  live-remote:
+    build: { context: ., target: base }
+    command: npm run live
+    env_file: [{ path: .agent.env, required: false }]
+    environment: { NODE_NO_WARNINGS: "1" }
+    volumes: ["./data:/app/data"]
+    depends_on: [signer]

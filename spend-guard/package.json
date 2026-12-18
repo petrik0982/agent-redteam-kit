@@ -26,7 +26,9 @@
     "test": "vitest run",
     "demo": "tsx examples/demo-agent.ts",
     "demo:server": "tsx examples/mock-x402-server.ts",
-    "live": "tsx examples/live/live-e2e.ts"
+    "live": "tsx examples/live/live-e2e.ts",
+    "signer": "tsx src/signer/cli.ts",
+    "signer:init": "tsx src/signer/init.ts"
   },
   "keywords": [
     "x402",
@@ -50,11 +52,18 @@
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
-    "@x402/core": "^2.34.0"
+    "@x402/core": "^2.34.0",
+    "viem": "^2.0.0"
   },
   "peerDependenciesMeta": {
     "@x402/core": {
       "optional": true
+    },
+    "viem": {
+      "optional": true
     }
+  },
+  "bin": {
+    "asg-signer": "dist/signer/cli.js"
   }
 }
