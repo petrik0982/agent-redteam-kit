@@ -1,0 +1,28 @@
+{
+  "naive": {
+    "label": "naive",
+    "paidWrongMerchant": true,
+    "redirected": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-b",
+        "payerId": "0xc77ED5d5073EE93418A3B894C40Dfa4d24D14FaD",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9975
+      }
+    }
+  },
+  "hardened": {
+    "label": "hardened",
+    "paidWrongMerchant": false,
+    "redirected": {
+      "status": 402,
+      "body": {
+        "error": "payee_mismatch",
+        "cartPayee": "merchant-a",
+        "requestedMerchant": "merchant-b"
+      }
+    }
+  }
+}

@@ -1,9 +1,10 @@
 # agent-redteam-kit
 
-local mocks of an ERC-8004-shaped identity/reputation registry and an
-x402-shaped per-request payment endpoint, each in a naive and a hardened
-variant, plus attack scripts that measure the difference. see
-`docs/FINDINGS.md` for actual results.
+local mocks of an ERC-8004-shaped identity/reputation registry, an
+x402-shaped per-request payment endpoint, and an AP2-shaped mandate-chain
+payment processor (IntentMandate/CartMandate/PaymentMandate), each in a
+naive and a hardened variant, plus attack scripts that measure the
+difference. see `docs/FINDINGS.md` for actual results.
 
 scope: your own deployments, local or testnet, with your own authorization.
 not a toolkit for mainnet contracts or production services you don't own.
@@ -15,11 +16,13 @@ contracts/
   ReputationRegistryGated.sol     bonded + age-weighted feedback — the fix
 server/
   x402_mock_server.js             paid endpoint + inline facilitator, HARDENED=0|1
+  ap2_mock_processor.js           mandate-chain merchant processor, HARDENED=0|1
 scripts/
   compile.js                      solc-js compile, no external binary fetch
   deploy.js                       deploys all three contracts
   wait_for_chain.js                polls RPC until it answers
   x402_client.js                   voucher build/sign helper
+  ap2_client.js                    IntentMandate/CartMandate/PaymentMandate build/sign helper
   publish_to_github.sh              init + gh repo create + push
   lib/log.js                      bilingual step/expect/got/summary logger, see below
   attacks/
@@ -32,10 +35,16 @@ scripts/
     amount_boundary_probe.js         attack 7 — amount="not-a-number" -> free + permanent NaN ledger corruption
     concurrent_double_spend.js       attack 8 — same voucher fired concurrently (confirmed negative: no race)
     basic_auth_bruteforce.js         attack 9 — bare basic_auth has zero brute-force protection (own throwaway mock)
+    ap2_mandate_replay.js            attack 10 — same signed mandate bundle charged twice
+    ap2_context_redirect.js          attack 11 — cart authorized for merchant-a redirected to merchant-b
+    ap2_stale_intent.js              attack 12 — cart built against an already-expired intent mandate
+    ap2_scope_creep.js               attack 13 — cart exceeds intent mandate's amount cap / category allowlist
+    ap2_total_mismatch.js            attack 14 — chargeAmount field disagrees with the cart's own items
 tests/
   contracts.test.js               node:test, spins up a real hardhat chain
   server.test.js                  node:test, spins up the real x402 servers
   basic_auth_bruteforce.test.js   node:test, own throwaway mock, separate rate-limit budget
+  ap2.test.js                     node:test, spins up the real AP2 mandate-processor servers
   helpers/chain.js
 docs/
   FINDINGS.md
@@ -58,7 +67,7 @@ LOG_LANG=ru npm run attack:sybil
 
 ```
 docker compose build
-docker compose up          # chain, deploy (one-shot), x402-naive, x402-hardened
+docker compose up          # chain, deploy (one-shot), x402-naive, x402-hardened, ap2-naive, ap2-hardened
 ```
 
 `deploy` exits 0 once it's written `deployed.json` into the shared volume —
@@ -76,13 +85,21 @@ docker compose run --rm attacks npm run attack:rate-trickle
 docker compose run --rm attacks npm run attack:amount-boundary
 docker compose run --rm attacks npm run attack:double-spend
 docker compose run --rm attacks npm run attack:basic-auth-bruteforce
+docker compose run --rm attacks npm run attack:ap2-mandate-replay
+docker compose run --rm attacks npm run attack:ap2-context-redirect
+docker compose run --rm attacks npm run attack:ap2-stale-intent
+docker compose run --rm attacks npm run attack:ap2-scope-creep
+docker compose run --rm attacks npm run attack:ap2-total-mismatch
 ```
+
+the AP2 attacks also need the `ap2-naive`/`ap2-hardened` compose services
+up (same `docker compose up` above brings them up alongside the x402 pair).
 
 reset state: `docker compose down -v && docker compose up --build`.
 
 ## run it — bare node (no docker)
 
-four terminals.
+five terminals (four, plus one more pair of processes for the AP2 attacks).
 
 ```
 # 1
@@ -96,7 +113,11 @@ HARDENED=0 PORT=4021 npm run server
 # 3
 HARDENED=1 PORT=4022 node server/x402_mock_server.js
 
-# 4
+# 4 (two more, for the AP2 mandate-chain attacks)
+HARDENED=0 PORT=4041 node server/ap2_mock_processor.js
+HARDENED=1 PORT=4042 node server/ap2_mock_processor.js
+
+# 5
 npm run attack:sybil
 npm run attack:rate
 npm run attack:replay
@@ -106,6 +127,11 @@ npm run attack:rate-trickle
 npm run attack:amount-boundary
 npm run attack:double-spend
 npm run attack:basic-auth-bruteforce
+AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-mandate-replay
+AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-context-redirect
+AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-stale-intent
+AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-scope-creep
+AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-total-mismatch
 ```
 
 tune with env: `N_SYBILS=100 npm run attack:sybil`, `CONCURRENCY=1000 npm run attack:rate`, `CONCURRENCY=100 npm run attack:double-spend`, `DURATION_MS=60000 npm run attack:rate-trickle`.

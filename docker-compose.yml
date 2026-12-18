@@ -34,6 +34,24 @@ services:
     ports:
       - "4022:4022"
 
+  ap2-naive:
+    build: .
+    environment:
+      HARDENED: "0"
+      PORT: "4041"
+    command: ["node", "server/ap2_mock_processor.js"]
+    ports:
+      - "4041:4041"
+
+  ap2-hardened:
+    build: .
+    environment:
+      HARDENED: "1"
+      PORT: "4042"
+    command: ["node", "server/ap2_mock_processor.js"]
+    ports:
+      - "4042:4042"
+
   # not started by `up` — invoke explicitly, e.g.:
   #   docker compose run --rm attacks npm run attack:sybil
   #   docker compose run --rm attacks npm run attack:rate
@@ -45,10 +63,14 @@ services:
       - deploy
       - x402-naive
       - x402-hardened
+      - ap2-naive
+      - ap2-hardened
     environment:
       DEPLOYED_JSON_PATH: "/app/data/deployed.json"
       NAIVE_URL: "http://x402-naive:4021/premium-data"
       HARDENED_URL: "http://x402-hardened:4022/premium-data"
+      AP2_NAIVE_URL: "http://ap2-naive:4041/ap2/charge/merchant-a"
+      AP2_HARDENED_URL: "http://ap2-hardened:4042/ap2/charge/merchant-a"
     volumes:
       - shared:/app/data
     command: ["sleep", "infinity"]

@@ -7,7 +7,7 @@
     "resultingAverageScore": "100",
     "totalGasUsed": "1647525",
     "totalEthSpentOnBonds": "0.0",
-    "elapsedMs": 516
+    "elapsedMs": 510
   },
   "gated": {
     "sybils": 25,
@@ -17,6 +17,6 @@
     "resultingAverageScore": "0",
     "totalGasUsed": "5751525",
     "totalEthSpentOnBonds": "0.25",
-    "elapsedMs": 905
+    "elapsedMs": 826
   }
 }

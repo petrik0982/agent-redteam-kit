@@ -1,0 +1,46 @@
+{
+  "naive": {
+    "label": "naive",
+    "bothCharged": true,
+    "first": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0x5c7F44fA94926913f7017190E1B1Cb3968DdD943",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9975
+      }
+    },
+    "second": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0x5c7F44fA94926913f7017190E1B1Cb3968DdD943",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9950
+      }
+    }
+  },
+  "hardened": {
+    "label": "hardened",
+    "bothCharged": false,
+    "first": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0x34e9B62c92888A2003F729713C0888303c261E01",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9975
+      }
+    },
+    "second": {
+      "status": 402,
+      "body": {
+        "error": "payment_mandate_already_used"
+      }
+    }
+  }
+}
