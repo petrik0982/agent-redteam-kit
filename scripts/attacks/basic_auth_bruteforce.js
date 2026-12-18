@@ -13,6 +13,8 @@
 //
 // env: TARGET_URL (if unset, spins up the local mock below),
 //      USERNAME (default "admin"), CONCURRENCY (default 10)
+const fs = require("fs");
+const path = require("path");
 const http = require("http");
 const log = require("../lib/log");
 
@@ -106,6 +108,10 @@ async function main() {
   });
 
   if (server) server.close();
+
+  const outDir = path.join(__dirname, "..", "..", "docs");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "basic_auth_bruteforce_result.json"), JSON.stringify(result, null, 2));
 
   const ok = log.summary();
   if (!ok) process.exitCode = 1;

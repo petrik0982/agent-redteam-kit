@@ -104,6 +104,43 @@ first-seen block (or mint time), never at the first use of any particular
 feature gated by that clock — otherwise "age" measures nothing but how long
 the attacker is willing to wait, which scales to zero cost at scale.
 
+## 9. HTTP Basic Auth alone provides zero brute-force protection — `scripts/attacks/basic_auth_bruteforce.js`
+
+not a protocol-specific finding like the other eight — this one is about
+the operational perimeter these protocols get deployed behind. a bare
+`basic_auth { user hash }` block (e.g. in Caddy) answers every failed
+attempt with a plain `401` — no delay, no lockout, no attempt counter, no
+signal of any kind that distinguishes attempt #1 from attempt #10,000.
+
+safety note: this script defaults to spinning up its own local, throwaway
+mock server (seeded with a deliberately weak password, for measurement
+only) and never touches a real deployment unless `TARGET_URL` is
+explicitly overridden by the operator — at which point it is entirely on
+the operator to only point it at infrastructure they own, in a
+non-production configuration.
+
+| | result |
+|---|---|
+| wordlist | 10 common/weak passwords |
+| concurrency | 10 |
+| found | `summer2024` (seeded as correct) |
+| attempts to find it | 10/10 (dictionary exhausted in order) |
+| elapsed | ~40ms |
+
+zero lockout, zero backoff, sub-second full-dictionary exhaustion. this is
+`basic_auth` behaving exactly as specified — it's an authentication
+mechanism, not a rate limiter — but a dashboard or internal tool fronted by
+nothing else (no `fail2ban`, no WAF, no rate-limit plugin in front of it)
+inherits none of the brute-force resistance its operator may be assuming
+it has.
+
+takeaway: `basic_auth` on its own is a credential check, not a defense
+against guessing. anything exposed with only `basic_auth` in front of it
+needs either a strong, non-dictionary credential, or an explicit
+rate-limiting layer in front of the auth check — ideally both. this is
+directly relevant to this kit's own `control-dashboard` deployment, which
+uses exactly this pattern.
+
 ## cross-cutting
 
 same bug, four costumes: minting an identity, a request, a voucher, or a
