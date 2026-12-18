@@ -23,6 +23,17 @@ const ATTACKS = [
   { id: "attack:rate", script: "scripts/attacks/rate_limit_probe.js" },
   { id: "attack:replay", script: "scripts/attacks/payment_replay.js" },
   { id: "attack:patient-sybil", script: "scripts/attacks/patient_sybil.js" },
+  { id: "attack:voucher-fuzz", script: "scripts/attacks/voucher_fuzz.js" },
+  { id: "attack:amount-boundary", script: "scripts/attacks/amount_boundary_probe.js" },
+  // DURATION_MS overridden to 5s below (default 30s per target would make
+  // run-all noticeably slower for a property that doesn't need the full
+  // default duration to demonstrate).
+  { id: "attack:rate-trickle", script: "scripts/attacks/rate_limit_trickle.js" },
+  { id: "attack:double-spend", script: "scripts/attacks/concurrent_double_spend.js" },
+  // no chain/x402 servers needed, runs its own throwaway local mock -- safe
+  // to run anywhere in the sequence, placed last since it's unrelated to
+  // the x402/ERC-8004 state the others share.
+  { id: "attack:basic-auth-bruteforce", script: "scripts/attacks/basic_auth_bruteforce.js" },
 ];
 
 const procs = [];
@@ -85,20 +96,25 @@ async function main() {
     { en: `naive:${NAIVE_PORT} hardened:${HARDENED_PORT}`, ru: `naive:${NAIVE_PORT} hardened:${HARDENED_PORT}` }
   );
 
+  // attacks that deliberately flood past the hardened server's RATE_MAX
+  // leave its ip-keyed window "open" for the next attack (see finding #3's
+  // ordering note) -- cool down after these so the next attack's own
+  // 200/402-specific assertions aren't misread as a 429 rate-limit false
+  // negative. ten seconds matches RATE_WINDOW_MS in the server itself.
+  const COOL_DOWN_AFTER = new Set(["attack:rate", "attack:replay", "attack:double-spend"]);
+
   for (const a of ATTACKS) {
     log.step({ en: `run ${a.id}`, ru: `запуск ${a.id}` });
+    const extraEnv = a.id === "attack:rate-trickle" ? { DURATION_MS: "5000" } : {};
     const ok = runFg([path.join(ROOT, a.script)], {
       DEPLOYED_JSON_PATH: DEPLOYED_PATH,
       NAIVE_URL: `http://127.0.0.1:${NAIVE_PORT}/premium-data`,
       HARDENED_URL: `http://127.0.0.1:${HARDENED_PORT}/premium-data`,
+      ...extraEnv,
     });
     results.push({ id: a.id, ok });
     log.record({ en: a.id, ru: a.id }, ok ? { en: "passed", ru: "пройдено" } : { en: "FAILED", ru: "ПРОВАЛ" }, ok);
-    // the hardened server's ip rate-limit window needs to clear between
-    // attacks that hit it, or attack:replay misreads a still-open window
-    // as a broken nonce check (see docs/FINDINGS.md, finding #3's ordering
-    // note). ten seconds matches RATE_WINDOW_MS in the server itself.
-    if (a.id === "attack:rate") {
+    if (COOL_DOWN_AFTER.has(a.id)) {
       log.doing({ en: "cooling down the hardened server's rate limiter (10s)", ru: "ждём закрытия окна rate-limit на hardened-сервере (10с)" });
       await new Promise((r) => setTimeout(r, 10_000));
     }

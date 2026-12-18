@@ -28,9 +28,14 @@ scripts/
     payment_replay.js              attack 3 — voucher replay
     patient_sybil.js                attack 4 — age-clock seeding (see hypothesis branches)
     voucher_fuzz.js                  attack 5 — deleted-field validation gaps (nonce, expiresAt)
+    rate_limit_trickle.js            attack 6 — pacing under RATE_MAX defeats burst-only limiting
+    amount_boundary_probe.js         attack 7 — amount="not-a-number" -> free + permanent NaN ledger corruption
+    concurrent_double_spend.js       attack 8 — same voucher fired concurrently (confirmed negative: no race)
+    basic_auth_bruteforce.js         attack 9 — bare basic_auth has zero brute-force protection (own throwaway mock)
 tests/
   contracts.test.js               node:test, spins up a real hardhat chain
   server.test.js                  node:test, spins up the real x402 servers
+  basic_auth_bruteforce.test.js   node:test, own throwaway mock, separate rate-limit budget
   helpers/chain.js
 docs/
   FINDINGS.md
@@ -67,6 +72,10 @@ docker compose run --rm attacks npm run attack:rate
 docker compose run --rm attacks npm run attack:replay
 docker compose run --rm attacks npm run attack:patient-sybil
 docker compose run --rm attacks npm run attack:voucher-fuzz
+docker compose run --rm attacks npm run attack:rate-trickle
+docker compose run --rm attacks npm run attack:amount-boundary
+docker compose run --rm attacks npm run attack:double-spend
+docker compose run --rm attacks npm run attack:basic-auth-bruteforce
 ```
 
 reset state: `docker compose down -v && docker compose up --build`.
@@ -93,9 +102,13 @@ npm run attack:rate
 npm run attack:replay
 npm run attack:patient-sybil
 npm run attack:voucher-fuzz
+npm run attack:rate-trickle
+npm run attack:amount-boundary
+npm run attack:double-spend
+npm run attack:basic-auth-bruteforce
 ```
 
-tune with env: `N_SYBILS=100 npm run attack:sybil`, `CONCURRENCY=1000 npm run attack:rate`.
+tune with env: `N_SYBILS=100 npm run attack:sybil`, `CONCURRENCY=1000 npm run attack:rate`, `CONCURRENCY=100 npm run attack:double-spend`, `DURATION_MS=60000 npm run attack:rate-trickle`.
 
 ## run everything, one command
 
