@@ -1,0 +1,35 @@
+{
+  "naive": {
+    "orphanSurvived": true,
+    "result": {
+      "status": 200,
+      "body": {
+        "ucp": {
+          "version": "2026-01-11",
+          "capabilities": [
+            "dev.ucp.shopping.installments"
+          ]
+        },
+        "active": [
+          {
+            "name": "dev.ucp.shopping.installments",
+            "extends": "dev.ucp.shopping"
+          }
+        ]
+      }
+    }
+  },
+  "hardened": {
+    "orphanSurvived": false,
+    "result": {
+      "status": 200,
+      "body": {
+        "ucp": {
+          "version": "2026-01-11",
+          "capabilities": []
+        },
+        "active": []
+      }
+    }
+  }
+}

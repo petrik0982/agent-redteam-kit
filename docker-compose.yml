@@ -52,6 +52,24 @@ services:
     ports:
       - "4042:4042"
 
+  acp-ucp-naive:
+    build: .
+    environment:
+      HARDENED: "0"
+      PORT: "4061"
+    command: ["node", "server/acp_ucp_mock_merchant.js"]
+    ports:
+      - "4061:4061"
+
+  acp-ucp-hardened:
+    build: .
+    environment:
+      HARDENED: "1"
+      PORT: "4062"
+    command: ["node", "server/acp_ucp_mock_merchant.js"]
+    ports:
+      - "4062:4062"
+
   # not started by `up` — invoke explicitly, e.g.:
   #   docker compose run --rm attacks npm run attack:sybil
   #   docker compose run --rm attacks npm run attack:rate
@@ -65,12 +83,16 @@ services:
       - x402-hardened
       - ap2-naive
       - ap2-hardened
+      - acp-ucp-naive
+      - acp-ucp-hardened
     environment:
       DEPLOYED_JSON_PATH: "/app/data/deployed.json"
       NAIVE_URL: "http://x402-naive:4021/premium-data"
       HARDENED_URL: "http://x402-hardened:4022/premium-data"
       AP2_NAIVE_URL: "http://ap2-naive:4041/ap2/charge/merchant-a"
       AP2_HARDENED_URL: "http://ap2-hardened:4042/ap2/charge/merchant-a"
+      ACP_UCP_NAIVE_URL: "http://acp-ucp-naive:4061"
+      ACP_UCP_HARDENED_URL: "http://acp-ucp-hardened:4062"
     volumes:
       - shared:/app/data
     command: ["sleep", "infinity"]

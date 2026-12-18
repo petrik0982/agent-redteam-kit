@@ -25,7 +25,12 @@
     "attack:ap2-context-redirect": "node scripts/attacks/ap2_context_redirect.js",
     "attack:ap2-stale-intent": "node scripts/attacks/ap2_stale_intent.js",
     "attack:ap2-scope-creep": "node scripts/attacks/ap2_scope_creep.js",
-    "attack:ap2-total-mismatch": "node scripts/attacks/ap2_total_mismatch.js"
+    "attack:ap2-total-mismatch": "node scripts/attacks/ap2_total_mismatch.js",
+    "attack:acp-ucp-idempotency": "node scripts/attacks/acp_ucp_checkout_idempotency.js",
+    "attack:acp-ucp-orphaned-extension": "node scripts/attacks/acp_ucp_orphaned_extension.js",
+    "attack:acp-ucp-webhook-forgery": "node scripts/attacks/acp_ucp_webhook_forgery.js",
+    "attack:acp-risk-signal-tamper": "node scripts/attacks/acp_risk_signal_header_tamper.js",
+    "attack:acp-cross-session": "node scripts/attacks/acp_credential_cross_session.js"
   },
   "devDependencies": {
     "hardhat": "^2.22.0",

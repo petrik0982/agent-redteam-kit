@@ -1,0 +1,36 @@
+{
+  "naive": {
+    "forgedOrderMarkedPaid": true,
+    "post1": {
+      "status": 200,
+      "body": {
+        "orderId": "order_193dc6d6ff7c",
+        "status": "paid",
+        "applied": true
+      }
+    },
+    "check": {
+      "status": 200,
+      "body": {
+        "orderId": "order_193dc6d6ff7c",
+        "status": "paid"
+      }
+    }
+  },
+  "hardened": {
+    "forgedOrderMarkedPaid": false,
+    "post1": {
+      "status": 401,
+      "body": {
+        "error": "webhook_signature_invalid_or_missing"
+      }
+    },
+    "check": {
+      "status": 200,
+      "body": {
+        "orderId": "order_78ffcf9653d72",
+        "status": null
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "naive": {
+    "spoofAccepted": true,
+    "result": {
+      "status": 200,
+      "body": {
+        "accepted": true,
+        "userSignalsSeen": "ip-country=NG;asn=64512;flag=datacenter-exit-node",
+        "signatureCoveredUserSignals": false
+      }
+    }
+  },
+  "hardened": {
+    "spoofAccepted": false,
+    "result": {
+      "status": 402,
+      "body": {
+        "error": "signature_invalid",
+        "signatureCoveredUserSignals": true
+      }
+    }
+  }
+}

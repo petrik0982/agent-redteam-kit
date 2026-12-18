@@ -1,0 +1,56 @@
+{
+  "naive": {
+    "chargedTwice": true,
+    "first": {
+      "status": 200,
+      "body": {
+        "ucp": {
+          "version": "2026-01-11"
+        },
+        "id": "cs_1",
+        "status": "completed",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9975
+      }
+    },
+    "second": {
+      "status": 200,
+      "body": {
+        "ucp": {
+          "version": "2026-01-11"
+        },
+        "id": "cs_1",
+        "status": "completed",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9950
+      }
+    }
+  },
+  "hardened": {
+    "chargedTwice": false,
+    "first": {
+      "status": 200,
+      "body": {
+        "ucp": {
+          "version": "2026-01-11"
+        },
+        "id": "cs_1",
+        "status": "completed",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9975
+      }
+    },
+    "second": {
+      "status": 200,
+      "body": {
+        "ucp": {
+          "version": "2026-01-11"
+        },
+        "id": "cs_1",
+        "status": "completed",
+        "chargedAmount": 25,
+        "payerRemainingBalance": 9975
+      }
+    }
+  }
+}
