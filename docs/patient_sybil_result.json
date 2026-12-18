@@ -3,12 +3,12 @@
   "ageWindowBlocks": 50,
   "control": {
     "score": "0",
-    "votesAccepted": 14,
-    "bondSpentEth": "0.14"
+    "votesAccepted": 15,
+    "bondSpentEth": "0.15"
   },
   "patient": {
     "score": "100",
-    "votesAccepted": 6,
-    "bondSpentEth": "0.21"
+    "votesAccepted": 14,
+    "bondSpentEth": "0.29"
   }
 }

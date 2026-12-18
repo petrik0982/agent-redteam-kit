@@ -6,7 +6,7 @@
       "body": {
         "receipt": "charged",
         "merchantId": "merchant-a",
-        "payerId": "0x58fA86502e081e604C3F7cb3eC8DC22694418b95",
+        "payerId": "0x50Bf044D675D3aE66ed1729BD2BfE5Fb269716c6",
         "chargedAmount": 5000,
         "payerRemainingBalance": 5000
       }
@@ -30,7 +30,7 @@
       "body": {
         "receipt": "charged",
         "merchantId": "merchant-a",
-        "payerId": "0xAD18b4111dfe88d1a5d85C058fc6bCb0b120dF5a",
+        "payerId": "0x9e419AEd7aADaD7DcA3c2c59D98E9daAcc3B89B9",
         "chargedAmount": 150,
         "payerRemainingBalance": 9850
       }
