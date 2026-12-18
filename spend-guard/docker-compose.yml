@@ -1,0 +1,14 @@
+# docker compose run --rm demo      -> side-by-side demo, no network or wallet needed
+# docker compose run --rm test      -> typecheck + all tests
+# docker compose up mock-server     -> hostile mock x402 API on http://localhost:4020 (try /weather, /greedy, /drain ...)
+services:
+  demo:
+    build: { context: ., target: demo }
+  test:
+    build: { context: ., target: base }
+    command: sh -c "npm run typecheck && npm test"
+  mock-server:
+    build: { context: ., target: base }
+    command: npx tsx examples/mock-x402-server.ts
+    environment: { PORT: "4020" }
+    ports: ["127.0.0.1:4020:4020"]

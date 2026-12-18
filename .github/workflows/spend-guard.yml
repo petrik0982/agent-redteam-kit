@@ -1,0 +1,25 @@
+name: spend-guard
+on:
+  push:
+    paths: ["spend-guard/**", ".github/workflows/spend-guard.yml"]
+  pull_request:
+    paths: ["spend-guard/**", ".github/workflows/spend-guard.yml"]
+defaults:
+  run:
+    working-directory: spend-guard
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: spend-guard/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - run: npm run demo
