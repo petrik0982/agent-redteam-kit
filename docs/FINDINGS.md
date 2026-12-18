@@ -422,6 +422,149 @@ default.
 line items server-side; treat any client-supplied total as a claim to
 verify, never as the number to bill.
 
+## 15. checkout-session completion isn't idempotent — `scripts/attacks/acp_ucp_checkout_idempotency.js`
+
+**protocol:** UCP (Universal Commerce Protocol) / ACP (Agentic Commerce
+Protocol) — a mock merchant implementing a trimmed checkout-session
+lifecycle (`POST /checkout-sessions`, `POST /checkout-sessions/:id/complete`)
+plus the capability-negotiation, webhook, and risk-signal mechanics below
+(see `scripts/acp_ucp_client.js` for field-level notes and sourcing; a
+simplified EOA-signed reimplementation, not the real OpenAPI/JWS wire
+format).
+
+a client retries `/checkout-sessions/:id/complete` with the exact same,
+honestly-signed credential — the ordinary behavior of any client after a
+dropped response, proxy timeout, or mobile network hiccup. the naive
+processor has no notion of "this session was already completed" and
+charges the payer again.
+
+live result: naive's remaining balance dropped on both calls (charged
+twice); hardened's second call returned the identical stored receipt with
+an unchanged balance.
+
+the UCP overview spec is explicit that this is left to the implementer: it
+defines no idempotency-key field for checkout completion and only
+*recommends* that businesses "implement idempotency for payment processing
+to prevent double-charges." naive is exactly a business that read that
+recommendation and didn't act on it yet — the same replay-class bug as
+finding #10, now at the session-lifecycle layer instead of the mandate
+layer, and entirely unprompted by this kit: the spec names its own gap.
+
+**fix:** before charging, check the session's own `status`; if already
+`completed`, return the stored result rather than processing payment again.
+
+## 16. orphaned capability extension survives negotiation — `scripts/attacks/acp_ucp_orphaned_extension.js`
+
+UCP's capability negotiation is a business profile and a platform profile
+agreeing on a shared, active capability set. the spec states the rule
+precisely: keep each business capability whose `name` matches a platform
+capability, **then** remove any extension whose `extends` parent is
+missing, **repeating until nothing more is removed** — a fixed point, not
+a single pass. naive implements only the first half: a plain name
+intersection, with no re-check of `extends` at all.
+
+here the business advertises a base capability (`dev.ucp.shopping`) and an
+extension of it (`dev.ucp.shopping.installments`, `extends:
+"dev.ucp.shopping"`), but the platform's own declared capabilities name
+only the extension — a perfectly ordinary platform profile, not a forged
+one. correctly negotiated, an extension can't be meaningfully active
+without its base ever being agreed on; naive leaves it active anyway.
+
+live result: naive's negotiated set was `[dev.ucp.shopping.installments]`
+— the orphan, alone; hardened's fixed-point pass reduced it to `[]`.
+
+this is a natural implementation mistake, not an exotic one: "keep
+capabilities both sides support" reads like the whole rule on a first
+pass, and the repeated-removal step is easy to treat as a secondary
+detail rather than the part that actually prevents an extension from
+outliving the thing it extends.
+
+**fix:** after the initial name-intersection, loop removing any capability
+whose `extends` parent is no longer in the active set, until a pass
+removes nothing.
+
+## 17. order webhook accepted without a valid signature — `scripts/attacks/acp_ucp_webhook_forgery.js`
+
+UCP's webhook delivery is meant to be authenticated via the business's own
+published `signing_keys[]` — the spec states plainly that "webhooks must
+be signed." naive's webhook receiver accepts and applies any
+`order-status` event posted to it, regardless of who signed it or whether
+it was signed at all.
+
+a forged `{orderId, status: "paid"}` event, honestly signed — but by an
+attacker's own wallet, never the business's — was posted to both variants.
+
+live result: naive applied the forgery (`200`, order status flips to
+`"paid"`); hardened rejected it (`401`,
+`webhook_signature_invalid_or_missing`), and the order's status stayed
+unset.
+
+unlike findings #10-#16, which are about misusing a *valid* signature from
+the real party, this is the simpler and more common failure: no signature
+check standing between "a POST arrived at the webhook URL" and "this
+business state changed." anyone who learns or guesses the webhook path can
+mark any order paid, shipped, or refunded.
+
+**fix:** verify every inbound webhook's signature against the business's
+own known signing key before applying any state change from it; treat an
+unsigned or wrongly-signed event as untrusted input, not as an order
+update.
+
+## 18. signature doesn't cover the `User-Signals` risk header — `scripts/attacks/acp_risk_signal_header_tamper.js`
+
+ACP's checkout-risk guidance (the `User-Signals` header carrying `ip`,
+`ip-country`, `asn`, `user-agent`, and similar fields "to help merchants'
+risk systems avoid flagging" automated traffic) comes with an explicit
+instruction: "for signed requests, check that the signature covers
+`user-signals`." naive signs and verifies only the JSON request body —
+the header travels alongside the signed request without ever being part
+of what the signature actually attests to.
+
+a request was signed once under a header reading `ip-country=US;
+asn=15169` (an ordinary residential/ISP network), then sent with the
+header swapped to `ip-country=NG; asn=64512; flag=datacenter-exit-node` —
+signals a risk engine would weight very differently — while keeping the
+exact same body and signature.
+
+live result: naive accepted the swapped header (`200`,
+`signatureCoveredUserSignals: false`); hardened rejected it (`402`,
+signature invalid) because its canonical payload folds the header value
+in, so a changed header no longer matches what was signed.
+
+this is the same root cause as finding #5 and #14 — a field the signature
+was supposed to bind, but doesn't — recurring at the HTTP-header layer
+rather than the JSON-body layer, and named as a MUST in the spec's own
+text that naive simply doesn't implement.
+
+**fix:** fold every value the signature is meant to attest to — headers
+included — into the canonical payload that gets signed and re-verified;
+never trust a header as "covered" just because it rode alongside a
+request that was signed.
+
+## 19. delegated-payment credential reused across checkout sessions — `scripts/attacks/acp_credential_cross_session.js`
+
+ACP's delegated-payment docs: "the customer consents only to the specific
+transaction, so the credential shouldn't be reused or saved for another
+purchase." this is distinct from finding #15's identical-request retry —
+here a credential honestly signed *for one specific session's cart and
+amount* is submitted against a completely different session, with its own
+unrelated cart and amount. naive checks the credential's signature and
+that the payer can afford it, but never checks that the credential was
+actually meant for *this* session.
+
+a credential minted for a $12 paperback (session A) was submitted to
+complete a $400 espresso-machine session (session B).
+
+live result: naive charged session B's full $400 using the $12-session
+credential (`200`); hardened rejected it (`402`,
+`credential_not_bound_to_session`) because it cross-checks the
+credential's own `sessionId` against the session actually being completed.
+
+**fix:** bind every delegated-payment credential to the one checkout
+session it was issued for at mint time, and reject any attempt to
+complete a different session with it — regardless of whether the
+signature itself is perfectly valid.
+
 ## cross-cutting
 
 same bug, five costumes: minting an identity, a request, a voucher, a
@@ -468,3 +611,25 @@ required forging anything — every mandate in every attack was honestly
 signed by its own stated owner. the gap, every time, is that a valid
 signature was treated as sufficient proof of authorization, when it only
 ever proves authorship.
+
+#15-19 move one layer up again, from AP2's mandate chain to the checkout
+session, capability negotiation, and webhook mechanics ACP and UCP wrap
+around it. #15 and #19 both recur the "a signature proves authorship, not
+scope" theme from #10-14 — a perfectly valid credential, replayed against
+the same request (#15) or redirected to a different one (#19) that it was
+never meant for. #18 is the clearest restatement yet of findings #5/#14's
+pattern: a signature that doesn't cover everything it should, so the
+uncovered part becomes free to change after the fact. #16 is a different
+species — not a missing check on an attacker-controlled value, but an
+honest two-step rule implemented as one step, where the *recommended*
+second pass is the entire point of the rule. #17 stands apart from
+every other finding in this file: it isn't a gap in an existing check,
+it's the complete absence of one, on the one channel (a webhook) where
+the business, not the platform or the payer, is supposed to be the
+trusted party speaking. taken together with #1-14, the running total
+across four protocol layers — contract-level reputation, request-level
+payment, mandate-chain delegation, and session/webhook commerce — is the
+same few seams, over and over: what a signature actually covers, whether
+"already used" is checked at all, and whether a value an earlier,
+independent authority constrained is ever re-checked against that
+constraint rather than just verified against its own signature.

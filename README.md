@@ -1,10 +1,12 @@
 # agent-redteam-kit
 
 local mocks of an ERC-8004-shaped identity/reputation registry, an
-x402-shaped per-request payment endpoint, and an AP2-shaped mandate-chain
-payment processor (IntentMandate/CartMandate/PaymentMandate), each in a
-naive and a hardened variant, plus attack scripts that measure the
-difference. see `docs/FINDINGS.md` for actual results.
+x402-shaped per-request payment endpoint, an AP2-shaped mandate-chain
+payment processor (IntentMandate/CartMandate/PaymentMandate), and an
+ACP/UCP-shaped checkout merchant (checkout sessions, capability
+negotiation, order webhooks, risk-signal headers), each in a naive and a
+hardened variant, plus attack scripts that measure the difference. see
+`docs/FINDINGS.md` for actual results.
 
 scope: your own deployments, local or testnet, with your own authorization.
 not a toolkit for mainnet contracts or production services you don't own.
@@ -17,12 +19,14 @@ contracts/
 server/
   x402_mock_server.js             paid endpoint + inline facilitator, HARDENED=0|1
   ap2_mock_processor.js           mandate-chain merchant processor, HARDENED=0|1
+  acp_ucp_mock_merchant.js        checkout/negotiation/webhook/risk-signal merchant, HARDENED=0|1
 scripts/
   compile.js                      solc-js compile, no external binary fetch
   deploy.js                       deploys all three contracts
   wait_for_chain.js                polls RPC until it answers
   x402_client.js                   voucher build/sign helper
   ap2_client.js                    IntentMandate/CartMandate/PaymentMandate build/sign helper
+  acp_ucp_client.js                checkout credential / webhook / risk-signal build/sign helper
   publish_to_github.sh              init + gh repo create + push
   lib/log.js                      bilingual step/expect/got/summary logger, see below
   attacks/
@@ -40,11 +44,17 @@ scripts/
     ap2_stale_intent.js              attack 12 — cart built against an already-expired intent mandate
     ap2_scope_creep.js               attack 13 — cart exceeds intent mandate's amount cap / category allowlist
     ap2_total_mismatch.js            attack 14 — chargeAmount field disagrees with the cart's own items
+    acp_ucp_checkout_idempotency.js  attack 15 — retried checkout-session completion charges twice
+    acp_ucp_orphaned_extension.js    attack 16 — capability extension survives with its base never negotiated
+    acp_ucp_webhook_forgery.js       attack 17 — order webhook applied without a valid business signature
+    acp_risk_signal_header_tamper.js attack 18 — User-Signals header swapped after signing, signature still valid
+    acp_credential_cross_session.js attack 19 — credential minted for one session completes a different one
 tests/
   contracts.test.js               node:test, spins up a real hardhat chain
   server.test.js                  node:test, spins up the real x402 servers
   basic_auth_bruteforce.test.js   node:test, own throwaway mock, separate rate-limit budget
   ap2.test.js                     node:test, spins up the real AP2 mandate-processor servers
+  acp_ucp.test.js                 node:test, spins up the real ACP/UCP merchant servers
   helpers/chain.js
 docs/
   FINDINGS.md
@@ -67,7 +77,7 @@ LOG_LANG=ru npm run attack:sybil
 
 ```
 docker compose build
-docker compose up          # chain, deploy (one-shot), x402-naive, x402-hardened, ap2-naive, ap2-hardened
+docker compose up          # chain, deploy (one-shot), x402, ap2, and acp-ucp naive/hardened pairs
 ```
 
 `deploy` exits 0 once it's written `deployed.json` into the shared volume —
@@ -90,16 +100,22 @@ docker compose run --rm attacks npm run attack:ap2-context-redirect
 docker compose run --rm attacks npm run attack:ap2-stale-intent
 docker compose run --rm attacks npm run attack:ap2-scope-creep
 docker compose run --rm attacks npm run attack:ap2-total-mismatch
+docker compose run --rm attacks npm run attack:acp-ucp-idempotency
+docker compose run --rm attacks npm run attack:acp-ucp-orphaned-extension
+docker compose run --rm attacks npm run attack:acp-ucp-webhook-forgery
+docker compose run --rm attacks npm run attack:acp-risk-signal-tamper
+docker compose run --rm attacks npm run attack:acp-cross-session
 ```
 
-the AP2 attacks also need the `ap2-naive`/`ap2-hardened` compose services
-up (same `docker compose up` above brings them up alongside the x402 pair).
+the AP2 attacks also need the `ap2-naive`/`ap2-hardened` compose services,
+and the ACP/UCP attacks the `acp-ucp-naive`/`acp-ucp-hardened` services —
+both pairs come up with the same `docker compose up` above.
 
 reset state: `docker compose down -v && docker compose up --build`.
 
 ## run it — bare node (no docker)
 
-five terminals (four, plus one more pair of processes for the AP2 attacks).
+six terminals (four, plus one more pair for the AP2 attacks, plus one more pair for ACP/UCP).
 
 ```
 # 1
@@ -117,7 +133,11 @@ HARDENED=1 PORT=4022 node server/x402_mock_server.js
 HARDENED=0 PORT=4041 node server/ap2_mock_processor.js
 HARDENED=1 PORT=4042 node server/ap2_mock_processor.js
 
-# 5
+# 5 (two more again, for the ACP/UCP checkout-layer attacks)
+HARDENED=0 PORT=4061 node server/acp_ucp_mock_merchant.js
+HARDENED=1 PORT=4062 node server/acp_ucp_mock_merchant.js
+
+# 6
 npm run attack:sybil
 npm run attack:rate
 npm run attack:replay
@@ -132,6 +152,11 @@ AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http:
 AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-stale-intent
 AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-scope-creep
 AP2_NAIVE_URL=http://127.0.0.1:4041/ap2/charge/merchant-a AP2_HARDENED_URL=http://127.0.0.1:4042/ap2/charge/merchant-a npm run attack:ap2-total-mismatch
+ACP_UCP_NAIVE_URL=http://127.0.0.1:4061 ACP_UCP_HARDENED_URL=http://127.0.0.1:4062 npm run attack:acp-ucp-idempotency
+ACP_UCP_NAIVE_URL=http://127.0.0.1:4061 ACP_UCP_HARDENED_URL=http://127.0.0.1:4062 npm run attack:acp-ucp-orphaned-extension
+ACP_UCP_NAIVE_URL=http://127.0.0.1:4061 ACP_UCP_HARDENED_URL=http://127.0.0.1:4062 npm run attack:acp-ucp-webhook-forgery
+ACP_UCP_NAIVE_URL=http://127.0.0.1:4061 ACP_UCP_HARDENED_URL=http://127.0.0.1:4062 npm run attack:acp-risk-signal-tamper
+ACP_UCP_NAIVE_URL=http://127.0.0.1:4061 ACP_UCP_HARDENED_URL=http://127.0.0.1:4062 npm run attack:acp-cross-session
 ```
 
 tune with env: `N_SYBILS=100 npm run attack:sybil`, `CONCURRENCY=1000 npm run attack:rate`, `CONCURRENCY=100 npm run attack:double-spend`, `DURATION_MS=60000 npm run attack:rate-trickle`.

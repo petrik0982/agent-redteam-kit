@@ -7,7 +7,7 @@
       "body": {
         "receipt": "charged",
         "merchantId": "merchant-a",
-        "payerId": "0xe70Da6094EB82bDE399Eb4FDF0B6ee5Ec70108bd",
+        "payerId": "0x1518aA85Be2e86C21d6464027714a64591D4a1f8",
         "chargedAmount": 80,
         "payerRemainingBalance": 9920
       }

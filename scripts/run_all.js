@@ -18,6 +18,8 @@ const NAIVE_PORT = parseInt(process.env.RUN_ALL_NAIVE_PORT || "4021", 10);
 const HARDENED_PORT = parseInt(process.env.RUN_ALL_HARDENED_PORT || "4022", 10);
 const AP2_NAIVE_PORT = parseInt(process.env.RUN_ALL_AP2_NAIVE_PORT || "4041", 10);
 const AP2_HARDENED_PORT = parseInt(process.env.RUN_ALL_AP2_HARDENED_PORT || "4042", 10);
+const ACP_UCP_NAIVE_PORT = parseInt(process.env.RUN_ALL_ACP_UCP_NAIVE_PORT || "4061", 10);
+const ACP_UCP_HARDENED_PORT = parseInt(process.env.RUN_ALL_ACP_UCP_HARDENED_PORT || "4062", 10);
 const DEPLOYED_PATH = path.join(ROOT, "deployed.json");
 
 const ATTACKS = [
@@ -44,6 +46,13 @@ const ATTACKS = [
   { id: "attack:ap2-stale-intent", script: "scripts/attacks/ap2_stale_intent.js" },
   { id: "attack:ap2-scope-creep", script: "scripts/attacks/ap2_scope_creep.js" },
   { id: "attack:ap2-total-mismatch", script: "scripts/attacks/ap2_total_mismatch.js" },
+  // ACP/UCP checkout-layer attacks: own naive/hardened merchant pair,
+  // started separately below. env vars are ACP_UCP_*.
+  { id: "attack:acp-ucp-idempotency", script: "scripts/attacks/acp_ucp_checkout_idempotency.js" },
+  { id: "attack:acp-ucp-orphaned-extension", script: "scripts/attacks/acp_ucp_orphaned_extension.js" },
+  { id: "attack:acp-ucp-webhook-forgery", script: "scripts/attacks/acp_ucp_webhook_forgery.js" },
+  { id: "attack:acp-risk-signal-tamper", script: "scripts/attacks/acp_risk_signal_header_tamper.js" },
+  { id: "attack:acp-cross-session", script: "scripts/attacks/acp_credential_cross_session.js" },
 ];
 
 const procs = [];
@@ -78,7 +87,7 @@ function cleanup() {
 }
 
 async function main() {
-  log.plan(5 + ATTACKS.length);
+  log.plan(6 + ATTACKS.length);
   const results = [];
 
   log.step({ en: "compile contracts", ru: "компиляция контрактов" });
@@ -115,6 +124,15 @@ async function main() {
     { en: `naive:${AP2_NAIVE_PORT} hardened:${AP2_HARDENED_PORT}`, ru: `naive:${AP2_NAIVE_PORT} hardened:${AP2_HARDENED_PORT}` }
   );
 
+  log.step({ en: "start both ACP/UCP merchant servers", ru: "запуск обоих ACP/UCP-серверов продавца" });
+  spawnBg(process.execPath, [path.join(ROOT, "server", "acp_ucp_mock_merchant.js")], { HARDENED: "0", PORT: String(ACP_UCP_NAIVE_PORT) });
+  spawnBg(process.execPath, [path.join(ROOT, "server", "acp_ucp_mock_merchant.js")], { HARDENED: "1", PORT: String(ACP_UCP_HARDENED_PORT) });
+  await new Promise((r) => setTimeout(r, 1500));
+  log.record(
+    { en: "ACP/UCP servers started", ru: "ACP/UCP-серверы запущены" },
+    { en: `naive:${ACP_UCP_NAIVE_PORT} hardened:${ACP_UCP_HARDENED_PORT}`, ru: `naive:${ACP_UCP_NAIVE_PORT} hardened:${ACP_UCP_HARDENED_PORT}` }
+  );
+
   // attacks that deliberately flood past the hardened server's RATE_MAX
   // leave its ip-keyed window "open" for the next attack (see finding #3's
   // ordering note) -- cool down after these so the next attack's own
@@ -131,6 +149,8 @@ async function main() {
       HARDENED_URL: `http://127.0.0.1:${HARDENED_PORT}/premium-data`,
       AP2_NAIVE_URL: `http://127.0.0.1:${AP2_NAIVE_PORT}/ap2/charge/merchant-a`,
       AP2_HARDENED_URL: `http://127.0.0.1:${AP2_HARDENED_PORT}/ap2/charge/merchant-a`,
+      ACP_UCP_NAIVE_URL: `http://127.0.0.1:${ACP_UCP_NAIVE_PORT}`,
+      ACP_UCP_HARDENED_URL: `http://127.0.0.1:${ACP_UCP_HARDENED_PORT}`,
       ...extraEnv,
     });
     results.push({ id: a.id, ok });
