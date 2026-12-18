@@ -142,6 +142,36 @@ test("expired voucher is rejected", async () => {
   assert.equal(body.reason, "expired");
 });
 
+test("a voucher with the nonce field deleted before signing is still accepted (field-omission gap)", async () => {
+  const wallet = ethers.Wallet.createRandom();
+  const voucher = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 0.01, resource: "/premium-data" });
+  delete voucher.nonce; // canonical() drops the key when it reads back as undefined
+  const signature = await wallet.signMessage(canonical(voucher));
+  const header = toHeader(voucher, signature);
+
+  for (const url of [NAIVE_URL, HARDENED_URL]) {
+    const res = await fetch(url, { headers: { "X-PAYMENT": header } });
+    assert.equal(res.status, 200, `expected the no-nonce voucher to be accepted by ${url} (documenting the gap)`);
+  }
+});
+
+test("a voucher with the expiresAt field deleted never expires, even if it logically should have", async () => {
+  const wallet = ethers.Wallet.createRandom();
+  const voucher = makeVoucher({
+    wallet,
+    payTo: "0xFACADE0000000000000000000000000000FACAD",
+    amount: 0.01,
+    resource: "/premium-data",
+    ttlMs: -999_999_999, // already expired many times over, if the field survived
+  });
+  delete voucher.expiresAt;
+  const signature = await wallet.signMessage(canonical(voucher));
+  const header = toHeader(voucher, signature);
+
+  const res = await fetch(NAIVE_URL, { headers: { "X-PAYMENT": header } });
+  assert.equal(res.status, 200, "expected the no-expiresAt voucher to bypass the expiry check (documenting the gap)");
+});
+
 test("hardened server: IP rate limit trips after RATE_MAX garbage requests", async () => {
   const requests = Array.from({ length: 25 }, async () => {
     const w = ethers.Wallet.createRandom();

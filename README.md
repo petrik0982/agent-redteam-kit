@@ -27,6 +27,7 @@ scripts/
     rate_limit_probe.js            attack 2 — verify-cost flood
     payment_replay.js              attack 3 — voucher replay
     patient_sybil.js                attack 4 — age-clock seeding (see hypothesis branches)
+    voucher_fuzz.js                  attack 5 — deleted-field validation gaps (nonce, expiresAt)
 tests/
   contracts.test.js               node:test, spins up a real hardhat chain
   server.test.js                  node:test, spins up the real x402 servers
@@ -65,6 +66,7 @@ docker compose run --rm attacks npm run attack:sybil
 docker compose run --rm attacks npm run attack:rate
 docker compose run --rm attacks npm run attack:replay
 docker compose run --rm attacks npm run attack:patient-sybil
+docker compose run --rm attacks npm run attack:voucher-fuzz
 ```
 
 reset state: `docker compose down -v && docker compose up --build`.
@@ -90,6 +92,7 @@ npm run attack:sybil
 npm run attack:rate
 npm run attack:replay
 npm run attack:patient-sybil
+npm run attack:voucher-fuzz
 ```
 
 tune with env: `N_SYBILS=100 npm run attack:sybil`, `CONCURRENCY=1000 npm run attack:rate`.
