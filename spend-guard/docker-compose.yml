@@ -12,3 +12,10 @@ services:
     command: npx tsx examples/mock-x402-server.ts
     environment: { PORT: "4020" }
     ports: ["127.0.0.1:4020:4020"]
+  # Real Base Sepolia check. Needs .env with AGENT_PRIVATE_KEY (testnet key funded with testnet USDC).
+  live:
+    build: { context: ., target: base }
+    command: npm run live
+    env_file: [{ path: .env, required: false }]
+    environment: { NODE_NO_WARNINGS: "1" }
+    volumes: ["./data:/app/data"]
