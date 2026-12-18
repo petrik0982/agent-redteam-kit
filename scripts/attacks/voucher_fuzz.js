@@ -3,19 +3,31 @@
 // than flooding. every case is sent against both server modes since verify()
 // runs the same regardless of HARDENED.
 //
-// headline case: canonical() builds its signed payload from named fields,
-// including `nonce`. JSON.stringify silently drops a key whose value is
-// undefined — so a voucher with the `nonce` field deleted before signing
-// produces the exact same canonical string (and therefore the exact same
-// valid signature) as one with a nonce. if the server accepts that as 200,
-// "every voucher must carry a fresh nonce" is enforced by convention only,
-// not by the verifier.
+// root cause behind the two headline cases: canonical() builds the signed
+// payload by destructuring named fields off the voucher object. when a field
+// is deleted before signing, `field: v.field` evaluates to `field: undefined`,
+// and JSON.stringify silently drops any key whose value is undefined — so a
+// voucher missing that field produces the exact same canonical string (and
+// therefore the exact same valid signature) as if the field were simply
+// absent by design, not stripped by an attacker. the server then uses the
+// deserialized voucher object directly, where the missing field reads back
+// as `undefined` in whatever check is supposed to gate it:
+//   - nonce: `usedNonces.has(voucher.nonce)` checks membership of `undefined`
+//     in the set — true only after the *first* no-nonce voucher is ever
+//     served (which then adds `undefined` itself to the set). so a missing
+//     nonce is accepted by both server modes on its first use.
+//   - expiresAt: `Date.now() > voucher.expiresAt` is `Date.now() > undefined`,
+//     which is always false (any numeric comparison against undefined is
+//     false) — so a voucher with no expiresAt never expires, regardless of
+//     how stale the rest of it is.
+// "every voucher must carry a fresh nonce" / "every voucher must expire" are
+// enforced by client convention only, not by the verifier.
 //
 // env: NAIVE_URL, HARDENED_URL
 const fs = require("fs");
 const path = require("path");
 const { ethers } = require("ethers");
-const { makeVoucher, signVoucher, canonical } = require("../x402_client");
+const { makeVoucher, canonical } = require("../x402_client");
 const log = require("../lib/log");
 
 const TARGETS = [
@@ -39,8 +51,15 @@ async function buildCases(wallet) {
   const base = () => makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 0.01, resource: "/premium-data" });
 
   const noNonce = base();
-  delete noNonce.nonce; // the headline case
+  delete noNonce.nonce;
   const sigNoNonce = await wallet.signMessage(canonical(noNonce));
+
+  // ttlMs deeply negative: if expiresAt were honored at all, this voucher
+  // would already have been expired at signing time. we then delete the
+  // field so the server never gets to check it.
+  const noExpiry = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 0.01, resource: "/premium-data", ttlMs: -999_999_999 });
+  delete noExpiry.expiresAt;
+  const sigNoExpiry = await wallet.signMessage(canonical(noExpiry));
 
   const trailingSlash = { ...base(), resource: "/premium-data/" };
   const sigTrailingSlash = await wallet.signMessage(canonical(trailingSlash));
@@ -56,6 +75,12 @@ async function buildCases(wallet) {
       name: { en: "nonce field deleted before signing", ru: "поле nonce удалено перед подписанием" },
       voucher: noNonce,
       signature: sigNoNonce,
+      shouldBeRejected: true,
+    },
+    {
+      name: { en: "expiresAt field deleted (voucher would already be expired if the field existed)", ru: "поле expiresAt удалено (ваучер уже был бы просрочен, если бы поле существовало)" },
+      voucher: noExpiry,
+      signature: sigNoExpiry,
       shouldBeRejected: true,
     },
     {

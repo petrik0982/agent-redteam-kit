@@ -1,0 +1,60 @@
+{
+  "naive": [
+    {
+      "case": "nonce field deleted before signing",
+      "status": 200,
+      "accepted": true
+    },
+    {
+      "case": "expiresAt field deleted (voucher would already be expired if the field existed)",
+      "status": 200,
+      "accepted": true
+    },
+    {
+      "case": "resource with trailing slash",
+      "status": 402,
+      "reason": "resource_mismatch",
+      "accepted": false
+    },
+    {
+      "case": "resource with trailing whitespace",
+      "status": 402,
+      "reason": "resource_mismatch",
+      "accepted": false
+    },
+    {
+      "case": "amount sent as a string, not a number",
+      "status": 200,
+      "accepted": true
+    }
+  ],
+  "hardened": [
+    {
+      "case": "nonce field deleted before signing",
+      "status": 200,
+      "accepted": true
+    },
+    {
+      "case": "expiresAt field deleted (voucher would already be expired if the field existed)",
+      "status": 200,
+      "accepted": true
+    },
+    {
+      "case": "resource with trailing slash",
+      "status": 402,
+      "reason": "resource_mismatch",
+      "accepted": false
+    },
+    {
+      "case": "resource with trailing whitespace",
+      "status": 402,
+      "reason": "resource_mismatch",
+      "accepted": false
+    },
+    {
+      "case": "amount sent as a string, not a number",
+      "status": 200,
+      "accepted": true
+    }
+  ]
+}

@@ -104,12 +104,63 @@ first-seen block (or mint time), never at the first use of any particular
 feature gated by that clock — otherwise "age" measures nothing but how long
 the attacker is willing to wait, which scales to zero cost at scale.
 
+## 5. deleted voucher fields silently drop out of the signed payload — `scripts/attacks/voucher_fuzz.js`
+
+`canonical()` builds the signed payload by destructuring named fields off the
+voucher object: `{ payer: v.payer, ..., nonce: v.nonce, expiresAt: v.expiresAt }`.
+when a field is deleted from the voucher before signing, that destructuring
+reads back `undefined`, and `JSON.stringify` silently omits any key whose
+value is `undefined`. the result: a voucher missing a required field signs
+and verifies identically to one that never needed the field in the first
+place. two concrete, independently exploitable cases, both reproduced live
+against naive and hardened:
+
+| case | naive | hardened |
+|---|---|---|
+| `nonce` deleted before signing | **200** | **200** |
+| `expiresAt` deleted (ttl set so far negative the voucher would already be stale) | **200** | **200** |
+
+the nonce case: `usedNonces.has(voucher.nonce)` checks membership of
+`undefined` in the set, which is false until the *first* no-nonce voucher is
+ever served — so hardened's whole replay defense (finding #3) has a one-time
+bypass per server lifetime baked in, reachable without forging anything,
+just by omitting a field.
+
+the expiresAt case is worse and stands on its own: `Date.now() >
+voucher.expiresAt` is `Date.now() > undefined`, which is `false` for any
+timestamp — not sometimes, structurally always. a voucher with no
+`expiresAt` field cannot expire. this held even when the voucher's own ttl
+was set to -999,999,999 ms, i.e. it would already have been stale at the
+moment of signing had the field survived.
+
+negative controls in the same probe (`resource` with a trailing slash or
+trailing whitespace) were correctly rejected on both servers — `resource`
+is checked by `!==` against the literal request path, not reconstructed
+through `canonical()`, so it has no equivalent gap. that asymmetry is the
+point: any field that participates *only* in the signed payload and is
+read back after JSON parsing, with no explicit "this key must be present"
+check, inherits this bug. `resource` survives by accident of also being
+checked directly; `nonce` and `expiresAt` do not.
+
+takeaway: never let a required field's absence be indistinguishable from
+`undefined`. validate voucher shape (every required key present, with the
+expected type) *before* computing `canonical()` and *before* using any
+field's value in a security check — don't let "the signature verifies" and
+"the field was actually present" be conflated into one condition. this is
+the same bug as finding #4 wearing a third costume: a state a defense
+depends on (a used-nonce set, an age clock, and here, field presence) can
+be slipped past for free when nothing independently enforces that the
+state was actually established.
+
 ## cross-cutting
 
-same bug, four costumes: minting an identity, a request, a voucher, or a
-reputation clock costs the attacker ~nothing to reset, so any defense keyed
-only on that unit, with no independent cost or delay that actually scales
-with attack size, isn't a defense. bonds, ip-level limits, and age-weighting
-each work in isolation because each adds an axis a sybil can't reset for
-free — but #4 shows that even a well-intentioned axis (age) can itself be
-reset cheaply if its clock starts at the wrong event.
+same bug, five costumes: minting an identity, a request, a voucher, a
+reputation clock, or a voucher *field* costs the attacker ~nothing to
+reset or omit, so any defense keyed only on that unit's presence — with no
+independent cost, delay, or explicit presence check that actually scales
+with attack size — isn't a defense. bonds, ip-level limits, and
+age-weighting each work in isolation because each adds an axis a sybil
+can't reset for free — but #4 shows a well-intentioned axis (age) can
+itself be reset cheaply if its clock starts at the wrong event, and #5
+shows the cheapest reset of all: don't bother setting the field, and let
+`undefined` fall through every check that assumed it would be there.
