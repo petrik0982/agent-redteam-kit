@@ -18,7 +18,8 @@
     "test": "node --test tests/*.test.js",
     "attack:voucher-fuzz": "node scripts/attacks/voucher_fuzz.js",
     "attack:rate-trickle": "node scripts/attacks/rate_limit_trickle.js",
-    "attack:amount-boundary": "node scripts/attacks/amount_boundary_probe.js"
+    "attack:amount-boundary": "node scripts/attacks/amount_boundary_probe.js",
+    "attack:double-spend": "node scripts/attacks/concurrent_double_spend.js"
   },
   "devDependencies": {
     "hardhat": "^2.22.0",

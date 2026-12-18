@@ -199,6 +199,31 @@ test("a voucher with amount='not-a-number' is accepted for free and permanently 
   }
 });
 
+test("hardened server: firing the same voucher N times concurrently (not sequentially) still lets exactly one through", async () => {
+  // payment_replay.js (finding #3) replays sequentially -- await, then await
+  // again -- which only proves the nonce is checked *eventually*. this fires
+  // every request before awaiting any of them, to rule out a check-then-set
+  // race in verify()/settle() under genuine concurrent dispatch. node's
+  // single-threaded event loop with no `await` between the check and the
+  // `usedNonces.add()` write makes this safe by construction, but
+  // "safe by construction" is exactly the kind of claim worth a test that
+  // fails if it's ever not true anymore (e.g. an await gets introduced
+  // between the two during a refactor).
+  //
+  // kept smaller than attack:double-spend's own default (20, or 100 for the
+  // documented live run): this test shares one hardened server process (and
+  // its IP rate-limit counter) with every other test in this file.
+  const CONCURRENCY = 5;
+  const wallet = ethers.Wallet.createRandom();
+  const voucher = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 0.01, resource: "/premium-data" });
+  const header = toHeader(voucher, await signVoucher(wallet, voucher));
+
+  const inFlight = Array.from({ length: CONCURRENCY }, () => fetch(HARDENED_URL, { headers: { "X-PAYMENT": header } }));
+  const statuses = (await Promise.all(inFlight)).map((r) => r.status);
+  const succeeded = statuses.filter((s) => s === 200).length;
+  assert.equal(succeeded, 1, `expected exactly 1 success among ${CONCURRENCY} concurrent replays, got ${succeeded}: ${statuses.join(",")}`);
+});
+
 test("hardened server: staying at or under RATE_MAX requests in one window produces zero 429s", async () => {
   // operationalizes the trickle-evasion finding without a real-time wait:
   // the windowed counter's only job is counting, not detecting pacing, so
@@ -211,7 +236,7 @@ test("hardened server: staying at or under RATE_MAX requests in one window produ
   // with every other test in this file, several of which already send a
   // handful of hardened requests of their own before this one runs -- this
   // only needs to demonstrate the boundary, not spend the whole budget.
-  const UNDER_LIMIT = 8;
+  const UNDER_LIMIT = 5;
   const requests = Array.from({ length: UNDER_LIMIT }, async () => {
     const { header } = await signedHeaderFor(HARDENED_URL);
     return fetch(HARDENED_URL, { headers: { "X-PAYMENT": header } }).then((r) => r.status);
