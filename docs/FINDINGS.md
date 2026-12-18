@@ -104,6 +104,48 @@ first-seen block (or mint time), never at the first use of any particular
 feature gated by that clock — otherwise "age" measures nothing but how long
 the attacker is willing to wait, which scales to zero cost at scale.
 
+## 7. NaN-amount voucher: free service plus permanent ledger corruption — `scripts/attacks/amount_boundary_probe.js`
+
+`voucher.amount` is used in three unguarded numeric comparisons:
+`amount < PRICE`, `balanceOf(payer) < amount`, and (in `settle()`)
+`balanceOf(payer) - amount`. a non-numeric `amount` such as the JS string
+`"not-a-number"` coerces to `NaN` the first time it's compared, and `NaN`
+compares `false` against *everything* — so neither rejection check fires,
+and the subtraction in `settle()` sets the payer's stored balance to `NaN`.
+
+zero, negative, and `Infinity` amounts are all correctly rejected as
+`insufficient_amount` (`<` against `PRICE` works normally for real numbers).
+only the non-numeric case breaks the check, on both naive and hardened:
+
+| case | naive | hardened |
+|---|---|---|
+| `amount=0` / `-1` / `Infinity` | 402 `insufficient_amount` | 402 `insufficient_amount` |
+| `amount="not-a-number"` | **200**, balance → `NaN` | **200**, balance → `NaN` |
+| follow-up normal payment (amount=500) from the same, now-corrupted wallet | **200** (still free) | **200** (still free) |
+
+the corruption is not a one-off glitch: a second, perfectly well-formed
+voucher for 500 units from the same wallet is *also* served for free,
+because `balanceOf(payer) < amount` is still `NaN < 500` → `false` forever
+after. the account doesn't just get one free request — it becomes
+permanently unbillable.
+
+detection footgun worth flagging on its own: `JSON.stringify(NaN)`
+serializes to the JSON literal `null`, since `NaN` isn't valid JSON. an
+earlier version of this probe checked `Number.isNaN(balanceAfter)` on the
+value read back from the debug endpoint over HTTP and always got `false` —
+silently reporting "no corruption" on every run, because the deserialized
+value is `null`, never literally `NaN`. the fix is checking for `null`, not
+`Number.isNaN`; the broader lesson is that round-tripping a suspect numeric
+value through JSON before asserting on it can hide the exact failure the
+assertion exists to catch.
+
+takeaway: validate that `amount` (and any field feeding an arithmetic
+operation, not just a comparison) is a finite number — `typeof amount ===
+"number" && Number.isFinite(amount)` — *before* it reaches any comparison
+or arithmetic, not after. `<` and `-` both silently tolerate `NaN` by
+design in JavaScript; neither one is a type check, and nothing here was
+relying on them to be.
+
 ## cross-cutting
 
 same bug, four costumes: minting an identity, a request, a voucher, or a

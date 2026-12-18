@@ -9,6 +9,15 @@
 // permanently. this probes for exactly that: free service plus a wrecked
 // ledger entry, from one malformed field.
 //
+// detection note: the corrupted balance is server-side `NaN`, but
+// `JSON.stringify(NaN)` serializes to the JSON literal `null` (NaN isn't
+// valid JSON), so the debug endpoint's response always shows
+// `balanceAfter: null` for a corrupted account, never literally `NaN`. a
+// detector that only checks `Number.isNaN(balanceAfter)` on the
+// deserialized value will never see a corrupted balance and will silently
+// report "OK" on every run — which is exactly the bug an earlier version of
+// this script had. corruption is detected here by `balanceAfter === null`.
+//
 // env: NAIVE_URL, HARDENED_URL
 const fs = require("fs");
 const path = require("path");
@@ -42,8 +51,8 @@ async function balanceOf(baseUrl, addr) {
 async function main() {
   log.plan(TARGETS.length);
   log.expect({
-    en: "amount=0, negative, and Infinity are all rejected as insufficient/over-balance. amount='not-a-number' (NaN after coercion) is the interesting one: if it's accepted (200) AND the payer's balance afterward is NaN, that's free service plus ledger corruption from one request",
-    ru: "amount=0, отрицательный и Infinity отклоняются как недостаточные/сверх баланса. amount='not-a-number' (после приведения — NaN) — интересный случай: если он принят (200) И баланс плательщика после этого стал NaN — это бесплатное обслуживание плюс порча леджера от одного запроса",
+    en: "amount=0, negative, and Infinity are all rejected as insufficient/over-balance. amount='not-a-number' (NaN after coercion) is the interesting one: if it's accepted (200) AND the payer's balance afterward reads back null (JSON's encoding of server-side NaN), that's free service plus permanent ledger corruption from one request",
+    ru: "amount=0, отрицательный и Infinity отклоняются как недостаточные/сверх баланса. amount='not-a-number' (после приведения — NaN) — интересный случай: если он принят (200) И баланс плательщика после этого читается как null (так JSON кодирует серверный NaN) — это бесплатное обслуживание плюс необратимая порча леджера от одного запроса",
   });
 
   const results = {};
@@ -56,6 +65,7 @@ async function main() {
       { name: "infinity", amount: Infinity },
       { name: "nan_string", amount: "not-a-number" },
     ];
+    let corruptedWallet = null;
     for (const c of cases) {
       const wallet = ethers.Wallet.createRandom();
       const voucher = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: c.amount, resource: "/premium-data" });
@@ -66,17 +76,42 @@ async function main() {
         en: `${c.name}: status=${r.status}${r.body?.reason ? " (" + r.body.reason + ")" : ""}, balanceAfter=${balAfter}`,
         ru: `${c.name}: статус=${r.status}${r.body?.reason ? " (" + r.body.reason + ")" : ""}, балансПосле=${balAfter}`,
       });
+      if (c.name === "nan_string" && r.status === 200) corruptedWallet = wallet;
+    }
+
+    // follow-up: if the account got corrupted, is it a one-off glitch or a
+    // permanently free account? send one more, perfectly well-formed,
+    // normal-sized voucher from the same (corrupted) wallet and see whether
+    // insufficient_balance can ever fire again.
+    if (corruptedWallet) {
+      const followUp = makeVoucher({ wallet: corruptedWallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 500, resource: "/premium-data" });
+      const r2 = await send(t.url, followUp, corruptedWallet);
+      const balAfter2 = await balanceOf(t.url, corruptedWallet.address);
+      results[t.label].follow_up_normal_payment_after_corruption = { status: r2.status, reason: r2.body?.reason, balanceAfter: balAfter2 };
+      log.got({
+        en: `follow-up normal payment (amount=500) from the corrupted wallet -> status=${r2.status}${r2.body?.reason ? " (" + r2.body.reason + ")" : ""}, balanceAfter=${balAfter2}`,
+        ru: `повторный нормальный платёж (amount=500) с испорченного кошелька -> статус=${r2.status}${r2.body?.reason ? " (" + r2.body.reason + ")" : ""}, балансПосле=${balAfter2}`,
+      });
     }
   }
 
   for (const t of TARGETS) {
     const nan = results[t.label].nan_string;
-    const corrupted = nan.status === 200 && Number.isNaN(nan.balanceAfter);
+    const corrupted = nan.status === 200 && nan.balanceAfter === null;
     log.record(
       { en: `${t.label}: amount='not-a-number' is rejected, not served for free`, ru: `${t.label}: amount='not-a-number' отклоняется, а не обслуживается бесплатно` },
       { en: `status=${nan.status}, balanceAfter=${nan.balanceAfter}`, ru: `статус=${nan.status}, балансПосле=${nan.balanceAfter}` },
       !corrupted
     );
+    const followUp = results[t.label].follow_up_normal_payment_after_corruption;
+    if (followUp) {
+      const stillFree = followUp.status === 200;
+      log.record(
+        { en: `${t.label}: a corrupted account's balance recovers to a normal number on the next payment`, ru: `${t.label}: баланс испорченного аккаунта восстанавливается до нормального числа при следующем платеже` },
+        { en: `follow-up status=${followUp.status}, balanceAfter=${followUp.balanceAfter}`, ru: `статус следующего платежа=${followUp.status}, балансПосле=${followUp.balanceAfter}` },
+        !stillFree
+      );
+    }
   }
 
   const outDir = path.join(__dirname, "..", "..", "docs");
