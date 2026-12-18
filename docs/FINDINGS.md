@@ -186,6 +186,47 @@ without a complementary long-window or cumulative cap (e.g. a second,
 looser counter over a much longer window, or a decaying reputation score
 per identity) only ever bounds how *fast* abuse can land, never how *much*
 of it lands over time.
+## 7. NaN-amount voucher: free service plus permanent ledger corruption — `scripts/attacks/amount_boundary_probe.js`
+
+`voucher.amount` is used in three unguarded numeric comparisons:
+`amount < PRICE`, `balanceOf(payer) < amount`, and (in `settle()`)
+`balanceOf(payer) - amount`. a non-numeric `amount` such as the JS string
+`"not-a-number"` coerces to `NaN` the first time it's compared, and `NaN`
+compares `false` against *everything* — so neither rejection check fires,
+and the subtraction in `settle()` sets the payer's stored balance to `NaN`.
+
+zero, negative, and `Infinity` amounts are all correctly rejected as
+`insufficient_amount` (`<` against `PRICE` works normally for real numbers).
+only the non-numeric case breaks the check, on both naive and hardened:
+
+| case | naive | hardened |
+|---|---|---|
+| `amount=0` / `-1` / `Infinity` | 402 `insufficient_amount` | 402 `insufficient_amount` |
+| `amount="not-a-number"` | **200**, balance → `NaN` | **200**, balance → `NaN` |
+| follow-up normal payment (amount=500) from the same, now-corrupted wallet | **200** (still free) | **200** (still free) |
+
+the corruption is not a one-off glitch: a second, perfectly well-formed
+voucher for 500 units from the same wallet is *also* served for free,
+because `balanceOf(payer) < amount` is still `NaN < 500` → `false` forever
+after. the account doesn't just get one free request — it becomes
+permanently unbillable.
+
+detection footgun worth flagging on its own: `JSON.stringify(NaN)`
+serializes to the JSON literal `null`, since `NaN` isn't valid JSON. an
+earlier version of this probe checked `Number.isNaN(balanceAfter)` on the
+value read back from the debug endpoint over HTTP and always got `false` —
+silently reporting "no corruption" on every run, because the deserialized
+value is `null`, never literally `NaN`. the fix is checking for `null`, not
+`Number.isNaN`; the broader lesson is that round-tripping a suspect numeric
+value through JSON before asserting on it can hide the exact failure the
+assertion exists to catch.
+
+takeaway: validate that `amount` (and any field feeding an arithmetic
+operation, not just a comparison) is a finite number — `typeof amount ===
+"number" && Number.isFinite(amount)` — *before* it reaches any comparison
+or arithmetic, not after. `<` and `-` both silently tolerate `NaN` by
+design in JavaScript; neither one is a type check, and nothing here was
+relying on them to be.
 
 ## cross-cutting
 
@@ -202,4 +243,7 @@ shows the cheapest reset of all: don't bother setting the field, and let
 a different class of gap, not a reset: the windowed rate limiter works
 exactly as configured, but "configured correctly" and "bounds total abuse"
 are different claims once an attacker can see the threshold and simply
-stay under it indefinitely.
+stay under it indefinitely. #7 is a third class again: not a free reset,
+not a sizing gap, but a missing type check — `<` and `-` both silently
+accept `NaN` in JavaScript, so a value that was never validated as "a
+number" at all can sail through every comparison built to gate it.

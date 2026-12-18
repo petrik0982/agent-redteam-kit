@@ -1,0 +1,52 @@
+{
+  "naive": {
+    "zero": {
+      "status": 402,
+      "reason": "insufficient_amount",
+      "balanceAfter": 1000
+    },
+    "negative": {
+      "status": 402,
+      "reason": "insufficient_amount",
+      "balanceAfter": 1000
+    },
+    "infinity": {
+      "status": 402,
+      "reason": "insufficient_amount",
+      "balanceAfter": 1000
+    },
+    "nan_string": {
+      "status": 200,
+      "balanceAfter": null
+    },
+    "follow_up_normal_payment_after_corruption": {
+      "status": 200,
+      "balanceAfter": null
+    }
+  },
+  "hardened": {
+    "zero": {
+      "status": 402,
+      "reason": "insufficient_amount",
+      "balanceAfter": 1000
+    },
+    "negative": {
+      "status": 402,
+      "reason": "insufficient_amount",
+      "balanceAfter": 1000
+    },
+    "infinity": {
+      "status": 402,
+      "reason": "insufficient_amount",
+      "balanceAfter": 1000
+    },
+    "nan_string": {
+      "status": 200,
+      "balanceAfter": null
+    },
+    "follow_up_normal_payment_after_corruption": {
+      "status": 200,
+      "balanceAfter": null
+    }
+  }
+}

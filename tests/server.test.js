@@ -172,13 +172,46 @@ test("a voucher with the expiresAt field deleted never expires, even if it logic
   assert.equal(res.status, 200, "expected the no-expiresAt voucher to bypass the expiry check (documenting the gap)");
 });
 
+test("a voucher with amount='not-a-number' is accepted for free and permanently corrupts the payer's ledger balance to NaN", async () => {
+  // NaN compares false against everything: `NaN < PRICE` doesn't reject,
+  // `balanceOf(payer) < NaN` doesn't reject either. settle() then computes
+  // `balanceOf(payer) - NaN`, parking the account at NaN forever. JSON
+  // encodes that NaN as the literal null, so the debug endpoint reads back
+  // `balance: null`, not `NaN` -- check for null, not Number.isNaN().
+  for (const url of [NAIVE_URL, HARDENED_URL]) {
+    const wallet = ethers.Wallet.createRandom();
+    const voucher = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: "not-a-number", resource: "/premium-data" });
+    const header = toHeader(voucher, await signVoucher(wallet, voucher));
+
+    const res = await fetch(url, { headers: { "X-PAYMENT": header } });
+    assert.equal(res.status, 200, `expected the NaN-amount voucher to be served for free by ${url} (documenting the gap)`);
+
+    const balRes = await fetch(url.replace("/premium-data", `/_debug/balance/${wallet.address}`));
+    const bal = (await balRes.json()).balance;
+    assert.equal(bal, null, `expected the payer's balance to be corrupted to NaN (reads back as null) on ${url}, got ${bal}`);
+
+    // the corruption is permanent, not a one-off: a second, perfectly
+    // well-formed voucher from the same wallet is still served for free.
+    const wallet2Voucher = makeVoucher({ wallet, payTo: "0xFACADE0000000000000000000000000000FACAD", amount: 500, resource: "/premium-data" });
+    const header2 = toHeader(wallet2Voucher, await signVoucher(wallet, wallet2Voucher));
+    const res2 = await fetch(url, { headers: { "X-PAYMENT": header2 } });
+    assert.equal(res2.status, 200, `expected a normal follow-up voucher from the corrupted wallet to still be served for free by ${url}`);
+  }
+});
+
 test("hardened server: staying at or under RATE_MAX requests in one window produces zero 429s", async () => {
   // operationalizes the trickle-evasion finding without a real-time wait:
   // the windowed counter's only job is counting, not detecting pacing, so
   // RATE_MAX requests sent quickly (well inside RATE_WINDOW_MS) must all
   // clear -- the same server state a slow trickle would also leave intact,
   // just reached in milliseconds instead of a paced run over real time.
-  const UNDER_LIMIT = 15; // server's RATE_MAX is 20; stay strictly under it
+  //
+  // kept deliberately small (well under RATE_MAX=20), not just "under the
+  // limit": this test shares one real server process (and its IP counter)
+  // with every other test in this file, several of which already send a
+  // handful of hardened requests of their own before this one runs -- this
+  // only needs to demonstrate the boundary, not spend the whole budget.
+  const UNDER_LIMIT = 8;
   const requests = Array.from({ length: UNDER_LIMIT }, async () => {
     const { header } = await signedHeaderFor(HARDENED_URL);
     return fetch(HARDENED_URL, { headers: { "X-PAYMENT": header } }).then((r) => r.status);
@@ -187,7 +220,6 @@ test("hardened server: staying at or under RATE_MAX requests in one window produ
   assert.ok(!statuses.includes(429), `expected no 429s among ${UNDER_LIMIT} requests under RATE_MAX, got: ${statuses.join(",")}`);
   assert.ok(statuses.every((s) => s === 200), `expected all 200s, got: ${statuses.join(",")}`);
 });
-
 test("hardened server: IP rate limit trips after RATE_MAX garbage requests", async () => {
   const requests = Array.from({ length: 25 }, async () => {
     const w = ethers.Wallet.createRandom();
