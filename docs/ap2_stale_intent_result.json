@@ -1,0 +1,26 @@
+{
+  "naive": {
+    "label": "naive",
+    "honoredStaleIntent": true,
+    "result": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0x6575EB8D6941b6fb61C462b88761957072E3D029",
+        "chargedAmount": 80,
+        "payerRemainingBalance": 9920
+      }
+    }
+  },
+  "hardened": {
+    "label": "hardened",
+    "honoredStaleIntent": false,
+    "result": {
+      "status": 402,
+      "body": {
+        "error": "intent_mandate_expired"
+      }
+    }
+  }
+}

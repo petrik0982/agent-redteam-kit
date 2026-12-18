@@ -1,0 +1,28 @@
+{
+  "naive": {
+    "label": "naive",
+    "inflatedChargeHonored": true,
+    "result": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0x4E8fD4133ae7A9aD8034b3d1F742EC047B86321a",
+        "chargedAmount": 500,
+        "payerRemainingBalance": 9500
+      }
+    }
+  },
+  "hardened": {
+    "label": "hardened",
+    "inflatedChargeHonored": false,
+    "result": {
+      "status": 402,
+      "body": {
+        "error": "charge_amount_does_not_match_items",
+        "declared": 500,
+        "computed": 10
+      }
+    }
+  }
+}

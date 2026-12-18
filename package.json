@@ -20,7 +20,12 @@
     "attack:rate-trickle": "node scripts/attacks/rate_limit_trickle.js",
     "attack:amount-boundary": "node scripts/attacks/amount_boundary_probe.js",
     "attack:double-spend": "node scripts/attacks/concurrent_double_spend.js",
-    "attack:basic-auth-bruteforce": "node scripts/attacks/basic_auth_bruteforce.js"
+    "attack:basic-auth-bruteforce": "node scripts/attacks/basic_auth_bruteforce.js",
+    "attack:ap2-mandate-replay": "node scripts/attacks/ap2_mandate_replay.js",
+    "attack:ap2-context-redirect": "node scripts/attacks/ap2_context_redirect.js",
+    "attack:ap2-stale-intent": "node scripts/attacks/ap2_stale_intent.js",
+    "attack:ap2-scope-creep": "node scripts/attacks/ap2_scope_creep.js",
+    "attack:ap2-total-mismatch": "node scripts/attacks/ap2_total_mismatch.js"
   },
   "devDependencies": {
     "hardhat": "^2.22.0",

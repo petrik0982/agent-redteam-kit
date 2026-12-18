@@ -1,0 +1,52 @@
+{
+  "naiveAmount": {
+    "overspent": true,
+    "result": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0xd0332A066A862F8823dE5de35b807c06A01ba3b4",
+        "chargedAmount": 5000,
+        "payerRemainingBalance": 5000
+      }
+    }
+  },
+  "hardenedAmount": {
+    "overspent": false,
+    "result": {
+      "status": 402,
+      "body": {
+        "error": "exceeds_intent_max_amount",
+        "maxAmount": 100,
+        "charged": 5000
+      }
+    }
+  },
+  "naiveCategory": {
+    "offCategory": true,
+    "result": {
+      "status": 200,
+      "body": {
+        "receipt": "charged",
+        "merchantId": "merchant-a",
+        "payerId": "0x226CA1CA203c13Dd5CF10ad1F728c015E87cF989",
+        "chargedAmount": 150,
+        "payerRemainingBalance": 9850
+      }
+    }
+  },
+  "hardenedCategory": {
+    "offCategory": false,
+    "result": {
+      "status": 402,
+      "body": {
+        "error": "category_not_authorized",
+        "allowed": [
+          "event_tickets"
+        ],
+        "got": "electronics"
+      }
+    }
+  }
+}

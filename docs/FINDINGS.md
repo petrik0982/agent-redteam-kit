@@ -296,6 +296,132 @@ rate-limiting layer in front of the auth check — ideally both. this is
 directly relevant to this kit's own `control-dashboard` deployment, which
 uses exactly this pattern.
 
+## 10. mandate replay — `scripts/attacks/ap2_mandate_replay.js`
+
+**protocol:** AP2 (Agent Payments Protocol, Google) — a mock merchant
+payment processor implementing the public IntentMandate/CartMandate/
+PaymentMandate chain (see `scripts/ap2_client.js` for field-level notes and
+sourcing; this is a simplified EOA-signed reimplementation, not the real
+W3C-VC wire format).
+
+an honestly-signed `cartMandate` + `paymentMandate` bundle — nothing
+forged — is submitted to the processor, accepted, then submitted again
+byte-for-byte identical. the naive processor has no memory of spent
+mandates and charges it a second time. the hardened processor keeps a
+consume-once ledger keyed on `paymentMandate.mandateId`.
+
+live result: naive charged both submissions (`200`/`200`); hardened
+charged the first and rejected the second with `payment_mandate_already_used`.
+
+this is the same replay class finding #3 demonstrated for x402 vouchers,
+recurring in AP2's own mandate chain — and it's the specific prior-work
+weakness arXiv:2608.23858 ("Beyond the Mandate: A Systematic Security
+Analysis of the Agent Payments Protocol") cites against AP2 v0.1, and that
+arXiv:2602.06345 ("Zero-Trust Runtime Verification for Agentic Payment
+Protocols") proposes consume-once enforcement to close.
+
+**fix:** track spent `paymentMandate.mandateId`s (or an equivalent
+transaction nonce) server-side, exactly as the hardened variant does.
+
+## 11. context redirect — `scripts/attacks/ap2_context_redirect.js`
+
+a cart mandate the user signed authorizes a specific `payeeId`
+(`merchant-a`). the same valid, unmodified mandate is then submitted to a
+*different* merchant's charge endpoint (`merchant-b`). the naive processor
+never checks the mandate's own `payeeId` against the endpoint it actually
+arrived at — it only verifies signatures and charges whoever asked.
+
+live result: naive paid merchant-b using a cart the user only ever
+approved for merchant-a (`200`); hardened rejected with `payee_mismatch`.
+
+arXiv:2602.06345 names this class "context-redirect attacks" and argues a
+valid mandate signature alone doesn't prove the transaction matches the
+context — here, the counterparty — the user actually approved. a bonded
+or rate-limited merchant registry doesn't help here: the signature truly
+is valid, for the mandate's own declared payee. the gap is that nothing
+on the receiving end *is* that declared payee.
+
+**fix:** bind the cart mandate's `payeeId` into the server-side
+authorization check at the exact endpoint it's presented to, not just
+into the mandate's own (separately-verified) payload.
+
+## 12. stale intent mandate honored — `scripts/attacks/ap2_stale_intent.js`
+
+in AP2's human-not-present (delegated) flow, the user signs an intent
+mandate with its own expiry — the spec's example is "buy concert tickets
+the moment they go on sale," but only while that authorization is still
+fresh. here the intent mandate's `expiresAt` is already five seconds in
+the past by the time a cart is built and submitted against it. the naive
+processor verifies the cart and payment mandate signatures and the chain
+linkage (`cartMandate.intentMandateId === intentMandate.mandateId`) — but
+never reads `intentMandate.expiresAt` at all.
+
+live result: naive charged a cart built against an intent mandate expired
+5035ms earlier (`200`); hardened rejected with `intent_mandate_expired`.
+
+this is the same shape as finding #5 (an omitted field silently vanishing
+from what gets checked), but one layer up the protocol stack: a mandate
+the processor itself issued no check for, rather than a field quietly
+dropped from a signed payload.
+
+**fix:** on every delegated-flow charge, verify the referenced intent
+mandate's own expiry against the current time, not just its signature.
+
+## 13. scope creep past the intent mandate's own limits — `scripts/attacks/ap2_scope_creep.js`
+
+the intent mandate is the user's actual spending policy for a delegated
+purchase: a price cap (`maxAmount`) and a category allowlist
+(`allowedCategories`). two independent, honestly-signed carts were
+generated against the same style of intent mandate: one charging 50x the
+authorized `maxAmount` ($5000 against a $100 cap), one in a category
+(`electronics`) never in the authorized list (`[event_tickets]`). the
+naive processor validates that the cart references a real, correctly-
+signed intent mandate — but never cross-checks the cart's own contents
+against that intent mandate's constraints.
+
+live results: naive charged both the over-cap cart (`200`, $5000 against
+a $100 cap) and the wrong-category cart (`200`, electronics against an
+event-tickets-only allowlist); hardened rejected the first with
+`exceeds_intent_max_amount` and the second with `category_not_authorized`.
+
+arXiv:2608.23858's central finding is exactly this: "valid mandate
+signatures alone do not ensure" a transaction reflects the user's actual
+intent once pre-authorization constraints aren't independently enforced.
+a cryptographically perfect signature chain only proves who signed what —
+it says nothing about whether what they signed was then checked against
+what an *earlier*, more restrictive mandate actually allowed.
+
+**fix:** on every delegated-flow charge, re-derive the authorized bounds
+from the referenced intent mandate and reject any cart that falls outside
+them — amount, category, and (in a fuller implementation) payment-method
+allowlist alike.
+
+## 14. declared-vs-computed total mismatch — `scripts/attacks/ap2_total_mismatch.js`
+
+a cart mandate carries both an itemized line-item list and a separate
+`chargeAmount` field the processor actually bills — mirroring the real
+split between a cart's contents and a distinct amount/max-amount field in
+Stripe's Shared Payment Token design for ACP. nothing requires the two to
+agree: the mandate's signature covers whatever `chargeAmount` the client
+put in it, valid either way. here the cart lists a single $10 paperback
+but `chargeAmount` is set to $500. the naive processor bills
+`chargeAmount` at face value without ever recomputing it from the cart's
+own items.
+
+live result: naive charged the full $500 against $10 of actual items
+(`200`, `chargedAmount: 500`); hardened recomputed the total from line
+items and rejected with `charge_amount_does_not_match_items`.
+
+this is the agent-mandate recurrence of a price-tampering bug familiar
+from ordinary e-commerce for years: whenever a "total to charge" field is
+carried separately from the data that should determine it, something has
+to recompute and cross-check the two, or the separate field wins by
+default.
+
+**fix:** always recompute the authorized total from the mandate's own
+line items server-side; treat any client-supplied total as a claim to
+verify, never as the number to bill.
+
 ## cross-cutting
 
 same bug, five costumes: minting an identity, a request, a voucher, a
@@ -324,3 +450,21 @@ the protocol layer entirely: every other finding is about a check that
 exists and has a gap; `basic_auth` alone has no check of this kind at
 all, by design — a reminder that the perimeter in front of any of these
 protocols needs its own, separate threat model.
+
+#10-14 move from x402's per-request micropayments to AP2's mandate-chain
+model for delegated commerce, and the same underlying pattern as #1-5
+recurs at a higher level of abstraction: a signature proves authenticity,
+never scope. #10 is the familiar free-reset-by-replay bug again, now on a
+`paymentMandate.mandateId` instead of a nonce. #11 and #14 are two faces
+of the same gap — trusting a field (`payeeId`, `chargeAmount`) the
+signature covers without independently checking it against the context
+(the actual endpoint, the actual line items) the processor itself can
+see. #12 and #13 both stem from the same root: a delegated-purchase cart
+is only as trustworthy as the intent mandate authorizing it, and a
+processor that verifies the cart's signature while never re-reading the
+intent mandate's own expiry, amount cap, or category allowlist has built
+a chain of custody with a missing link in the middle. none of #10-14
+required forging anything — every mandate in every attack was honestly
+signed by its own stated owner. the gap, every time, is that a valid
+signature was treated as sufficient proof of authorization, when it only
+ever proves authorship.

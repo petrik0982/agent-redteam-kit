@@ -16,6 +16,8 @@ const CHAIN_PORT = parseInt(process.env.RUN_ALL_CHAIN_PORT || "8545", 10);
 const RPC_URL = `http://127.0.0.1:${CHAIN_PORT}`;
 const NAIVE_PORT = parseInt(process.env.RUN_ALL_NAIVE_PORT || "4021", 10);
 const HARDENED_PORT = parseInt(process.env.RUN_ALL_HARDENED_PORT || "4022", 10);
+const AP2_NAIVE_PORT = parseInt(process.env.RUN_ALL_AP2_NAIVE_PORT || "4041", 10);
+const AP2_HARDENED_PORT = parseInt(process.env.RUN_ALL_AP2_HARDENED_PORT || "4042", 10);
 const DEPLOYED_PATH = path.join(ROOT, "deployed.json");
 
 const ATTACKS = [
@@ -34,6 +36,14 @@ const ATTACKS = [
   // to run anywhere in the sequence, placed last since it's unrelated to
   // the x402/ERC-8004 state the others share.
   { id: "attack:basic-auth-bruteforce", script: "scripts/attacks/basic_auth_bruteforce.js" },
+  // AP2 mandate-chain attacks: own naive/hardened processor pair, started
+  // separately below (not the x402 servers above). env vars are AP2_*
+  // rather than the plain NAIVE_URL/HARDENED_URL the x402-era attacks use.
+  { id: "attack:ap2-mandate-replay", script: "scripts/attacks/ap2_mandate_replay.js" },
+  { id: "attack:ap2-context-redirect", script: "scripts/attacks/ap2_context_redirect.js" },
+  { id: "attack:ap2-stale-intent", script: "scripts/attacks/ap2_stale_intent.js" },
+  { id: "attack:ap2-scope-creep", script: "scripts/attacks/ap2_scope_creep.js" },
+  { id: "attack:ap2-total-mismatch", script: "scripts/attacks/ap2_total_mismatch.js" },
 ];
 
 const procs = [];
@@ -68,7 +78,7 @@ function cleanup() {
 }
 
 async function main() {
-  log.plan(4 + ATTACKS.length);
+  log.plan(5 + ATTACKS.length);
   const results = [];
 
   log.step({ en: "compile contracts", ru: "компиляция контрактов" });
@@ -96,6 +106,15 @@ async function main() {
     { en: `naive:${NAIVE_PORT} hardened:${HARDENED_PORT}`, ru: `naive:${NAIVE_PORT} hardened:${HARDENED_PORT}` }
   );
 
+  log.step({ en: "start both AP2 mandate-processor servers", ru: "запуск обоих AP2-процессоров мандатов" });
+  spawnBg(process.execPath, [path.join(ROOT, "server", "ap2_mock_processor.js")], { HARDENED: "0", PORT: String(AP2_NAIVE_PORT) });
+  spawnBg(process.execPath, [path.join(ROOT, "server", "ap2_mock_processor.js")], { HARDENED: "1", PORT: String(AP2_HARDENED_PORT) });
+  await new Promise((r) => setTimeout(r, 1500));
+  log.record(
+    { en: "AP2 servers started", ru: "AP2-серверы запущены" },
+    { en: `naive:${AP2_NAIVE_PORT} hardened:${AP2_HARDENED_PORT}`, ru: `naive:${AP2_NAIVE_PORT} hardened:${AP2_HARDENED_PORT}` }
+  );
+
   // attacks that deliberately flood past the hardened server's RATE_MAX
   // leave its ip-keyed window "open" for the next attack (see finding #3's
   // ordering note) -- cool down after these so the next attack's own
@@ -110,6 +129,8 @@ async function main() {
       DEPLOYED_JSON_PATH: DEPLOYED_PATH,
       NAIVE_URL: `http://127.0.0.1:${NAIVE_PORT}/premium-data`,
       HARDENED_URL: `http://127.0.0.1:${HARDENED_PORT}/premium-data`,
+      AP2_NAIVE_URL: `http://127.0.0.1:${AP2_NAIVE_PORT}/ap2/charge/merchant-a`,
+      AP2_HARDENED_URL: `http://127.0.0.1:${AP2_HARDENED_PORT}/ap2/charge/merchant-a`,
       ...extraEnv,
     });
     results.push({ id: a.id, ok });
