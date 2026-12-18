@@ -1,16 +1,16 @@
 {
   "naive": {
-    "sent": 12,
+    "sent": 8,
     "statusCounts": {
-      "402": 12
+      "402": 8
     },
-    "elapsedMs": 8031
+    "elapsedMs": 5373
   },
   "hardened": {
-    "sent": 12,
+    "sent": 8,
     "statusCounts": {
-      "402": 12
+      "402": 8
     },
-    "elapsedMs": 8043
+    "elapsedMs": 5380
   }
 }

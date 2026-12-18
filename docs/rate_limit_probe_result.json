@@ -1,17 +1,17 @@
 {
   "naive": {
-    "elapsedMs": 2130,
+    "elapsedMs": 1478,
     "statusCounts": {
       "402": 300
     },
-    "requestsPerSec": 141
+    "requestsPerSec": 203
   },
   "hardened": {
-    "elapsedMs": 2337,
+    "elapsedMs": 1264,
     "statusCounts": {
       "402": 20,
       "429": 280
     },
-    "requestsPerSec": 128
+    "requestsPerSec": 237
   }
 }
