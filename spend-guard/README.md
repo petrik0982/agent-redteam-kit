@@ -22,6 +22,8 @@ TOTAL SPENT                                          |  $85.96            |  $0.
 
 The demo runs offline against a hostile mock server (real x402 v2 wire format, fake signatures): no wallet, no network, no money.
 
+**Read the "Bare" column fairly:** the demo switches off the official SDK's own `$1` per-payment cap (`setSpendControls(false)`) to show what a stateless client does. With the SDK defaults, the `$50` and `$31` rows would be smaller; the loop, small-payment and unknown-payee rows would not.
+
 ## Verified on Base Sepolia
 
 `docker compose run --rm live` runs a real x402 resource server (`@x402/express`, public testnet facilitator) and an agent using the official EVM scheme plus the guard. Last run, 2026-12-18:
