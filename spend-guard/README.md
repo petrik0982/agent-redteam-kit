@@ -22,6 +22,22 @@ TOTAL SPENT                                          |  $85.96            |  $0.
 
 The demo runs offline against a hostile mock server (real x402 v2 wire format, fake signatures): no wallet, no network, no money.
 
+## Verified on Base Sepolia
+
+`docker compose run --rm live` runs a real x402 resource server (`@x402/express`, public testnet facilitator) and an agent using the official EVM scheme plus the guard. Last run, 2026-12-18:
+
+```
+PASS  1. cheap resource is paid and delivered
+PASS  2. immediate identical repeat is blocked as a loop
+PASS  3. same call after the window is allowed
+PASS  4. $0.50 payment is held for approval and refused
+PASS  5. 15 rapid calls do not become 15 payments  (0 paid)
+PASS  6. on-chain spend equals what the guard recorded  (2000 vs 2000)
+PASS  7. audit chain verifies
+```
+
+Settlements from three runs (first payment of each): [0xe07b…1268](https://sepolia.basescan.org/tx/0xe07b07996ac4ed75a59fcf00669f21cc07f9bb625dbf4ad3b7bd029f03011268), [0xc4f9…344e](https://sepolia.basescan.org/tx/0xc4f92b9fa9c967a89ea43e1a0966edad79275da9dcb648ab41fc8fe37382344e), [0x5f80…2ce1](https://sepolia.basescan.org/tx/0x5f80f32b7f48c1eaecea8fe9e9c9e293fa40b0f23b47155c20cfe1ab0c352ce1). In every run the agent's on-chain USDC balance dropped by exactly the amount in the guard's books.
+
 ## Why
 
 The official x402 client ships with two controls: a per-payment USD cap (default `$1`) and an asset allow-list. That stops one huge payment. It does not stop a thousand small ones.
@@ -136,7 +152,7 @@ Without Docker: Node 22.5+, `npm ci && npm test && npm run demo`.
 
 - **The guard runs in the agent's process.** It protects against bugs, loops, prompt injection and hostile servers. It does **not** protect against an attacker who already controls that process or the machine: they can read the signing key. For real money, keep the key in a separate signer that enforces the same limits and expose only signatures to the agent. This is the next planned component.
 - **Not audited.** Treat as pre-1.0 security software. Review the code (about 800 lines in `src/`) before relying on it. Issues and reviews welcome.
-- **x402 v2, "exact" scheme.** Tested end-to-end against a mock server speaking the real wire format using the official client. `examples/base-sepolia.ts` wires the real EVM scheme on Base Sepolia and is type-checked but has **not yet been run against a live facilitator**.
+- **x402 v2, "exact" scheme.** Tested end-to-end against a mock server speaking the real wire format using the official client. The `live` check above also runs it against the real EVM scheme and the public testnet facilitator on Base Sepolia. Not yet tested: mainnet, Solana, the `upto` scheme, and facilitators other than the public testnet one.
 - **Budgets are in token units, not dollars.** There is no price oracle. Use stablecoins.
 - **Uses `node:sqlite`**, which Node still marks experimental. The default `MemoryStore` has no such dependency.
 - **A hash chain detects edits and deleted lines, not a truncated tail.** Ship entries off the box with `onAuditEvent` if that matters to you.
