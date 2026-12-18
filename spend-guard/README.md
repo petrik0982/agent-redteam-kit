@@ -125,7 +125,10 @@ docker compose run --rm demo          # the side-by-side demo above
 docker compose run --rm test          # typecheck + all tests
 docker compose up mock-server         # hostile mock x402 API on http://localhost:4020
 docker build --target test .          # CI-style: build fails if any test fails
+docker compose run --rm live          # real Base Sepolia check (needs .env with a funded TESTNET key)
 ```
+
+`live` starts a real x402 resource server (`@x402/express` + the public testnet facilitator), runs an agent with the guard and the real EVM scheme against it, and compares the agent's on-chain USDC balance with the guard's books. Put `AGENT_PRIVATE_KEY=0x...` (a throwaway testnet key, funded at https://faucet.circle.com) into `.env`; the file is git-ignored.
 
 Without Docker: Node 22.5+, `npm ci && npm test && npm run demo`.
 
