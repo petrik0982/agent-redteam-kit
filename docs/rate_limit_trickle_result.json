@@ -4,13 +4,13 @@
     "statusCounts": {
       "402": 8
     },
-    "elapsedMs": 5354
+    "elapsedMs": 5353
   },
   "hardened": {
     "sent": 8,
     "statusCounts": {
       "402": 8
     },
-    "elapsedMs": 5355
+    "elapsedMs": 5362
   }
 }
