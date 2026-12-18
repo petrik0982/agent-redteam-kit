@@ -104,11 +104,17 @@ async function buildCases(wallet) {
   ];
 }
 
+// the two field-omission cases (nonce, expiresAt) are documented, known
+// gaps (finding #5) -- matching this exact set on both servers is the
+// expected, "nothing has changed" outcome. anything narrower (a gap got
+// fixed) or wider (a *new* gap appeared) is the interesting case to flag.
+const EXPECTED_GAP_CASES = new Set(["nonce field deleted before signing", "expiresAt field deleted (voucher would already be expired if the field existed)"]);
+
 async function main() {
   log.plan(TARGETS.length);
   log.expect({
-    en: "every fuzzed voucher above is rejected (402/400) on both server modes — a 200 on any of them is a validation gap",
-    ru: "каждый сфаззенный ваучер отклоняется (402/400) на обоих режимах сервера — 200 на любом из них — пробел в валидации",
+    en: "the two known field-omission gaps (nonce, expiresAt) reproduce on both server modes, and no new gap beyond those two appears — a changed set either way means docs/FINDINGS.md finding #5 is out of date",
+    ru: "два известных пробела из-за удаления полей (nonce, expiresAt) воспроизводятся на обоих режимах сервера, и новых пробелов сверх этих двух не появляется — любое изменение набора значит, что находка #5 в docs/FINDINGS.md устарела",
   });
 
   const wallet = ethers.Wallet.createRandom();
@@ -133,10 +139,16 @@ async function main() {
     }
   }
 
+  const unexpectedGaps = gaps.filter((g) => !EXPECTED_GAP_CASES.has(g.case));
+  const missingExpectedGaps = [...EXPECTED_GAP_CASES].filter(
+    (name) => !TARGETS.every((t) => gaps.some((g) => g.server === t.label && g.case === name))
+  );
+  const matchesDocumented = unexpectedGaps.length === 0 && missingExpectedGaps.length === 0;
+
   log.record(
-    { en: "no fuzzed voucher that should be rejected is ever accepted", ru: "ни один сфаззенный ваучер, который должен отклоняться, не принят" },
-    { en: `${gaps.length} gap(s): ${JSON.stringify(gaps)}`, ru: `пробелов: ${gaps.length}: ${JSON.stringify(gaps)}` },
-    gaps.length === 0
+    { en: "gap set matches docs/FINDINGS.md finding #5 exactly (nonce + expiresAt, both servers, nothing else)", ru: "набор пробелов точно совпадает с находкой #5 в docs/FINDINGS.md (nonce + expiresAt, оба сервера, и ничего больше)" },
+    { en: `${gaps.length} gap(s) total: ${JSON.stringify(gaps)}${unexpectedGaps.length ? "; UNEXPECTED: " + JSON.stringify(unexpectedGaps) : ""}${missingExpectedGaps.length ? "; MISSING (may be fixed now): " + JSON.stringify(missingExpectedGaps) : ""}`, ru: `пробелов всего: ${gaps.length}: ${JSON.stringify(gaps)}${unexpectedGaps.length ? "; НЕОЖИДАННЫЕ: " + JSON.stringify(unexpectedGaps) : ""}${missingExpectedGaps.length ? "; ОТСУТСТВУЮТ (возможно, исправлено): " + JSON.stringify(missingExpectedGaps) : ""}` },
+    matchesDocumented
   );
 
   const outDir = path.join(__dirname, "..", "..", "docs");

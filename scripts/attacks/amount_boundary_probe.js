@@ -95,21 +95,27 @@ async function main() {
     }
   }
 
+  // the nan-amount gap and its permanence are documented, known findings
+  // (finding #7) -- reproducing them is the expected, "nothing has changed"
+  // outcome here, same convention as the rest of this kit's hypothesis
+  // scripts. NOT reproducing them would mean the server got fixed (good!)
+  // but also means this probe and docs/FINDINGS.md finding #7 are now
+  // out of date and need updating together.
   for (const t of TARGETS) {
     const nan = results[t.label].nan_string;
     const corrupted = nan.status === 200 && nan.balanceAfter === null;
     log.record(
-      { en: `${t.label}: amount='not-a-number' is rejected, not served for free`, ru: `${t.label}: amount='not-a-number' отклоняется, а не обслуживается бесплатно` },
+      { en: `${t.label}: amount='not-a-number' is accepted for free and corrupts the ledger balance (matches docs/FINDINGS.md finding #7)`, ru: `${t.label}: amount='not-a-number' принимается бесплатно и портит баланс (совпадает с находкой #7 в docs/FINDINGS.md)` },
       { en: `status=${nan.status}, balanceAfter=${nan.balanceAfter}`, ru: `статус=${nan.status}, балансПосле=${nan.balanceAfter}` },
-      !corrupted
+      corrupted
     );
     const followUp = results[t.label].follow_up_normal_payment_after_corruption;
     if (followUp) {
       const stillFree = followUp.status === 200;
       log.record(
-        { en: `${t.label}: a corrupted account's balance recovers to a normal number on the next payment`, ru: `${t.label}: баланс испорченного аккаунта восстанавливается до нормального числа при следующем платеже` },
+        { en: `${t.label}: the corruption is permanent — a normal follow-up payment is still served for free`, ru: `${t.label}: порча необратима — следующий нормальный платёж тоже обслуживается бесплатно` },
         { en: `follow-up status=${followUp.status}, balanceAfter=${followUp.balanceAfter}`, ru: `статус следующего платежа=${followUp.status}, балансПосле=${followUp.balanceAfter}` },
-        !stillFree
+        stillFree
       );
     }
   }
